@@ -2,7 +2,13 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform:
   - AWS::LanguageExtensions
   - AWS::Serverless-2016-10-31
-Description: Autenticacao de clientes em Lambda; rede e IAM pertencem ao bootstrap/base/banco.
+Description: Autenticacao de clientes e usuarios e validacao JWT no Gateway REST.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref: [../README.md]
 
 Parameters:
   Environment:
@@ -94,6 +100,56 @@ Resources:
         Component: auth
         ManagedBy: CloudFormation
 
+  AuthorizerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/mecanica-${Environment}-jwt-authorizer'
+      RetentionInDays: 7
+
+  JwtAuthorizer:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Validar o JWT de usuário na entrada REST, com identidade de execução própria.
+        must:
+          - O Gateway chama o alias live.
+          - A role do runtime acessa apenas a configuração JWT e os logs.
+          - Auth e Authorizer usam o mesmo ZIP versionado.
+    Properties:
+      FunctionName: !Sub 'mecanica-${Environment}-jwt-authorizer'
+      Description: !Sub 'Validacao JWT HS256 para o Gateway REST - ${ArtifactCommit}'
+      CodeUri: ../AuthFunction/
+      PackageType: Zip
+      Runtime: dotnet10
+      Architectures: [x86_64]
+      Handler: GerenciamentoMecanica.Autenticacao.Function::GerenciamentoMecanica.Autenticacao.Function.JwtAuthorizerHandler::HandleAsync
+      Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mecanica-${Environment}-jwt-authorizer-runtime'
+      MemorySize: 256
+      Timeout: 10
+      AutoPublishAlias: live
+      AutoPublishAliasAllProperties: true
+      Environment:
+        Variables:
+          Runtime__Environment: !Ref Environment
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref AuthorizerLogs
+        ApplicationLogLevel: WARN
+        SystemLogLevel: WARN
+      Tags:
+        Project: mecanica
+        Environment: !Ref Environment
+        Component: auth
+        ManagedBy: CloudFormation
+
+  AuthorizerArnParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/mecanica/${Environment}/auth/v2/authorizer-arn'
+      Type: String
+      Tier: Standard
+      Value: !Ref JwtAuthorizer.Alias
+
   FunctionNameParameter:
     Type: AWS::SSM::Parameter
     Properties:
@@ -151,6 +207,12 @@ Resources:
       Value: !Join [":", ["1", !GetAtt AuthFunction.Version.Version]]
 
 Outputs:
+  AuthorizerArn:
+    Description: ARN estavel consumido pelo Gateway REST.
+    Value: !Ref JwtAuthorizer.Alias
+  AuthorizerVersion:
+    Description: Versao numerica publicada da Authorizer.
+    Value: !GetAtt JwtAuthorizer.Version.Version
   FunctionName:
     Description: Nome da funcao do ambiente.
     Value: !Ref AuthFunction
@@ -163,4 +225,3 @@ Outputs:
   ZipKey:
     Description: Chave S3 do ZIP empacotado pelo SAM.
     Value: !Ref ZipKey
-

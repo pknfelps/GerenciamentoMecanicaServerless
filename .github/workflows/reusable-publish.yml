@@ -85,7 +85,10 @@ jobs:
           test -s ".aws-sam/build/$FUNCTION_RESOURCE/$FUNCTION_ASSEMBLY.dll"
           test -s ".aws-sam/build/$FUNCTION_RESOURCE/$FUNCTION_ASSEMBLY.deps.json"
           test -s ".aws-sam/build/$FUNCTION_RESOURCE/$FUNCTION_ASSEMBLY.runtimeconfig.json"
-          if [ "$COMPONENT" = auth ]; then test -s ".aws-sam/build/$FUNCTION_RESOURCE/Certificates/rds-ca.pem"; fi
+          if [ "$COMPONENT" = auth ]; then
+            test -s ".aws-sam/build/JwtAuthorizer/$FUNCTION_ASSEMBLY.dll"
+            test -s ".aws-sam/build/$FUNCTION_RESOURCE/Certificates/rds-ca.pem"
+          fi
           if [ "$COMPONENT" = auth ]; then test -s ".aws-sam/build/$FUNCTION_RESOURCE/Observability/observability.json"; fi
           if [ "$COMPONENT" = auth ]; then
             test -s ".aws-sam/build/$FUNCTION_RESOURCE/Observability/collector.yaml"
@@ -203,7 +206,10 @@ jobs:
           }
           test -s "$RUNNER_TEMP/function.zip"
           jq --arg bucket "$bucket" --arg key "$zip_key" --arg version "$version" '
-            .Resources[env.FUNCTION_RESOURCE].Properties.CodeUri = {Bucket: $bucket, Key: $key, Version: $version}
+            .Resources[env.FUNCTION_RESOURCE].Properties.CodeUri = {Bucket: $bucket, Key: $key, Version: $version} |
+            if env.COMPONENT == "auth" then
+              .Resources.JwtAuthorizer.Properties.CodeUri = .Resources.AuthFunction.Properties.CodeUri
+            else . end
           ' "$template" > "$RUNNER_TEMP/versioned-sam.json"
           mv "$RUNNER_TEMP/versioned-sam.json" "$template"
 
@@ -235,8 +241,12 @@ jobs:
               exit 1
             }
             version="$published_version"
-            jq --arg version "$version" '.Resources[env.FUNCTION_RESOURCE].Properties.CodeUri.Version = $version' \
-              "$template" > "$RUNNER_TEMP/versioned-sam.json"
+            jq --arg version "$version" '
+              .Resources[env.FUNCTION_RESOURCE].Properties.CodeUri.Version = $version |
+              if env.COMPONENT == "auth" then
+                .Resources.JwtAuthorizer.Properties.CodeUri = .Resources.AuthFunction.Properties.CodeUri
+              else . end
+            ' "$template" > "$RUNNER_TEMP/versioned-sam.json"
             mv "$RUNNER_TEMP/versioned-sam.json" "$template"
             cmp "$template" "$RUNNER_TEMP/published-sam.json" || {
               echo "::error::Immutable artifact differs: $template_key"

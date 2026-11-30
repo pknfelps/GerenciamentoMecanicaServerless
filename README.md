@@ -117,7 +117,9 @@ Em um ambiente vazio, concluir base/SMTP4dev e database-provision antes de execu
 
 Wrappers fixam componente; quatro reusable-*.yml concentram etapas comuns com allowlists. Develop/hom e main/prd, OIDC e filas por componente/ambiente; sem aprovação adicional. Required checks configuration/dotnet preservados como gates finais do auth-ci, abrangendo também EmailFunction e seu SAM. Role CI somente leitura do pacote; Environment AWS_ROLE_ARN para auth e **AWS_EMAIL_ROLE_ARN** para email. Ver [Workflows Serverless](.github/workflows).
 
-Auth usa SG da base e role persistente do bootstrap. Stack administra função/versões/alias/logs, egress TCP 5432/443 e seis campos auth/v2. Gateway consome versão numérica, não alias live/$LATEST; cada nova versão precisa de atualização Gateway.
+Auth usa o SG da base e uma role persistente do bootstrap. O Gateway invoca as rotas de identidade na versão numérica da AuthFunction.
+
+A stack auth também publica a Lambda Authorizer `mecanica-{ambiente}-jwt-authorizer` com alias `live`. As duas funções usam o mesmo ZIP imutável, com handlers e roles próprios. A Authorizer consulta somente os três parâmetros JWT do ambiente e o segredo em `AWSCURRENT`. Para JWTs válidos, o Gateway recebe `userId` e `role` no contexto autenticado. O parâmetro `auth/v2/authorizer-arn` aponta para o alias `live` e o provisionamento confere a versão publicada.
 
 ZIP usa chave nativa sam/auth/ambiente/commit e bucket versionado. Template imutável fixa **Bucket/Key/Version** antes do checksum. Republicação idêntica conserva VersionId original após comparar ZIP/template; divergência ou template antigo sem Version exige commit novo. Provision confere a versão exata e SAM usa Code.S3ObjectVersion. A chave é gravável, mas nova versão corrente não altera a seleção publicada.
 

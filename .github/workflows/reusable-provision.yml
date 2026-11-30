@@ -80,13 +80,22 @@ jobs:
             jq -e '
               .Resources.AuthFunction.Properties.Environment.Variables.Telemetry__Enabled == "true" and
               .Resources.AuthFunction.Properties.Tracing == "Active" and
+              (.Resources | has("JwtAuthorizer")) and
+              (.Resources.JwtAuthorizer.Properties as $authorizer |
+                $authorizer.CodeUri == .Resources.AuthFunction.Properties.CodeUri and
+                $authorizer.FunctionName == {"Fn::Sub": "mecanica-${Environment}-jwt-authorizer"} and
+                $authorizer.Role == {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mecanica-${Environment}-jwt-authorizer-runtime"} and
+                $authorizer.Runtime == "dotnet10" and $authorizer.Architectures == ["x86_64"] and
+                $authorizer.AutoPublishAlias == "live" and $authorizer.AutoPublishAliasAllProperties == true and
+                ($authorizer.Handler | endswith(".JwtAuthorizerHandler::HandleAsync"))) and
               .Resources.ApiSyncContractParameter.Properties.Value["Fn::Join"][1][0] == "1"
             ' "$template" > /dev/null || {
-              echo '::error::Publique auth com telemetria ativa e contrato de sincronizacao v1.'; exit 1;
+              echo '::error::Publique auth com telemetria, contrato de sincronizacao v1 e Authorizer com alias live.'; exit 1;
             }
           fi
           jq -e '
-            [.Resources[] | select(.Type == "AWS::Serverless::Function")] | length == 1
+            [.Resources[] | select(.Type == "AWS::Serverless::Function")] |
+            length == (if env.COMPONENT == "auth" then 2 else 1 end)
           ' "$template" > /dev/null
           jq -e '
             .Resources[env.FUNCTION_RESOURCE].Properties |
@@ -225,12 +234,17 @@ jobs:
             test "$alias_version" = "$version"
             sync_contract="$(aws ssm get-parameter --name "/mecanica/$TARGET_ENVIRONMENT/auth/v2/api-sync-version" --query 'Parameter.Value' --output text)"
             test "$sync_contract" = "1:$version"
+            authorizer_name="mecanica-$TARGET_ENVIRONMENT-jwt-authorizer"
+            authorizer_version="$(jq -er '.[] | select(.OutputKey == "AuthorizerVersion") | .OutputValue | select(test("^[1-9][0-9]*$"))' artifacts/deploy/outputs.json)"
+            authorizer_arn="$(aws ssm get-parameter --name "/mecanica/$TARGET_ENVIRONMENT/auth/v2/authorizer-arn" --query 'Parameter.Value' --output text)"
+            test "$authorizer_arn" = "arn:aws:lambda:$AWS_REGION:121754142617:function:$authorizer_name:live"
+            test "$(aws lambda get-alias --function-name "$authorizer_name" --name live --query FunctionVersion --output text)" = "$authorizer_version"
           fi
           {
             echo "SAM concluido: $STACK_NAME; ambiente: $TARGET_ENVIRONMENT; codigo/template: $ARTIFACT_COMMIT; workflow: $GITHUB_SHA."
             echo "ZIP: $ZIP_KEY; S3 VersionId: $ZIP_VERSION."
             echo 'Nome, versao e ARN de invocacao:'
-            jq -r '.[] | select(.OutputKey == "FunctionName" or .OutputKey == "FunctionVersion" or .OutputKey == "InvocationArn") | "- \(.OutputKey): \(.OutputValue)"' artifacts/deploy/outputs.json
+            jq -r '.[] | select(.OutputKey == "FunctionName" or .OutputKey == "FunctionVersion" or .OutputKey == "InvocationArn" or .OutputKey == "AuthorizerArn" or .OutputKey == "AuthorizerVersion") | "- \(.OutputKey): \(.OutputValue)"' artifacts/deploy/outputs.json
             if [ "$COMPONENT" = auth ]; then
               echo 'OpenTelemetry/New Relic e X-Ray ativos; ingestao nao comprovada pelo workflow. Atualize o Gateway para esta versao numerica e contrato 2.1.0.'
             else
