@@ -2,6 +2,7 @@ using Amazon.Lambda.APIGatewayEvents;
 using GerenciamentoMecanica.Autenticacao.Application.Authentication;
 using System.Net.Http.Headers;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace GerenciamentoMecanica.Autenticacao.Function.Http;
 
@@ -17,14 +18,29 @@ internal static class InternalUsersEndpoint
             return response;
         }
 
-        var headers = ProxyRequestHeaders.Values(request, "Authorization").Distinct(StringComparer.Ordinal).ToArray();
-        if (headers.Length != 1 || !AuthenticationHeaderValue.TryParse(headers[0], out var header)
-            || !header.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(header.Parameter))
-            return Challenge();
+        var principal = default(ClaimsPrincipal);
+        var token = default(string);
+        var authorizer = request.RequestContext?.Authorizer;
+        if (authorizer is { Count: > 0 })
+        {
+            principal = ReadGatewayIdentity(authorizer);
+            if (principal is null)
+                return Challenge();
+        }
+        else
+        {
+            // The previous Gateway deployment still sends only the signed bearer token.
+            var headers = ProxyRequestHeaders.Values(request, "Authorization").Distinct(StringComparer.Ordinal).ToArray();
+            if (headers.Length != 1 || !AuthenticationHeaderValue.TryParse(headers[0], out var header)
+                || !header.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(header.Parameter))
+                return Challenge();
+
+            token = header.Parameter;
+        }
 
         var context = await (runtime ?? throw new InvalidOperationException("Internal users are not configured."))
             .GetRuntimeAsync(cancellationToken);
-        var principal = context.InternalUserTokens.Validate(header.Parameter);
+        principal ??= context.InternalUserTokens.Validate(token!);
         if (principal is null)
             return Challenge();
 
@@ -55,6 +71,27 @@ internal static class InternalUsersEndpoint
             };
             return InternalAuthResponse.OperationFailure(AuthenticationRoute.InternalUsers, status, title, error.Message);
         }
+    }
+
+    internal static ClaimsPrincipal? ReadGatewayIdentity(APIGatewayCustomAuthorizerContext authorizer)
+    {
+        var role = ReadString("role");
+        if (!Guid.TryParseExact(ReadString("userId"), "D", out var id) || id == Guid.Empty ||
+            !Guid.TryParseExact(ReadString("principalId"), "D", out var principalId) || principalId != id ||
+            role is not ("Admin" or "Mechanic" or "Customer"))
+            return null;
+
+        return new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, id.ToString("D")),
+            new Claim(ClaimTypes.Role, role)
+        ], "ApiGateway"));
+
+        string? ReadString(string key) => authorizer.GetValueOrDefault(key) switch
+        {
+            string text => text,
+            JsonElement { ValueKind: JsonValueKind.String } value => value.GetString(),
+            _ => null
+        };
     }
 
     private static async Task<APIGatewayProxyResponse> RegisterAsync(InternalUsersUseCase users,
