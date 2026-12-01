@@ -55,8 +55,19 @@ public static class EmailRequestParser
                 return null;
         }
 
-        if (!root.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number) || number != 1 ||
-            !TryString(root, "type", out var type) || type is not ("customer_access_code" or "budget_available" or "status_changed") ||
+        if (!root.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number) || number != 1)
+            return null;
+
+        return ParseEmail(root, operationalOnly: false);
+    }
+
+    internal static EmailRequest? ParseOperationalEmail(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object ? ParseEmail(root, operationalOnly: true) : null;
+
+    private static EmailRequest? ParseEmail(JsonElement root, bool operationalOnly)
+    {
+        if (!TryString(root, "type", out var type) ||
+            !(type is "budget_available" or "status_changed" || !operationalOnly && type == "customer_access_code") ||
             !TryString(root, "toName", out var toName) || !MailboxValidation.IsSafeHeader(toName, 100) ||
             !TryString(root, "toEmail", out var toEmail) || !MailboxValidation.IsAddress(toEmail) ||
             !TryString(root, "subject", out var subject) || string.IsNullOrWhiteSpace(subject) || !MailboxValidation.IsSafeHeader(subject, 200) ||

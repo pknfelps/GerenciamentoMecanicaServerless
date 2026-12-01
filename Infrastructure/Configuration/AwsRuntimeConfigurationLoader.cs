@@ -41,20 +41,10 @@ public sealed class AwsRuntimeConfigurationLoader(
                 databasePrefix + "auth-secret-arn", databasePrefix + "auth-db-user", databasePrefix + "ssl-mode"
             ];
 
-            var response = await IntegrationMetrics.MeasureAsync(metrics, "ssm", "get_parameters", "bootstrap",
-                () => parameters.GetParametersAsync(new GetParametersRequest
-            {
-                Names = [.. names],
-                WithDecryption = false
-            }, deadline.Token).WaitAsync(deadline.Token), cancellationToken);
-
-            var values = ReadParameters(response, names);
+            var values = await LoadParametersAsync(names, deadline.Token, cancellationToken);
             var emailPrefix = $"/mecanica/{environment.Name}/email/v1/";
             string[] emailNames = [emailPrefix + "invocation-arn", emailPrefix + "contract-version"];
-            var emailResponse = await IntegrationMetrics.MeasureAsync(metrics, "ssm", "get_parameters", "bootstrap",
-                () => parameters.GetParametersAsync(new GetParametersRequest
-                { Names = [.. emailNames], WithDecryption = false }, deadline.Token).WaitAsync(deadline.Token), cancellationToken);
-            var emailValues = ReadParameters(emailResponse, emailNames);
+            var emailValues = await LoadParametersAsync(emailNames, deadline.Token, cancellationToken);
             var email = EmailInvocationConfiguration.Parse(environment,
                 emailValues[emailNames[0]], emailValues[emailNames[1]]);
             var jwtArn = values[basePrefix + "jwt-secret-arn"];
@@ -82,14 +72,8 @@ public sealed class AwsRuntimeConfigurationLoader(
 
             stage = "read JWT secret";
 
-            using var jwtDocument = await ReadSecretAsync(jwtArn, deadline.Token, cancellationToken);
-
-            var key = ReadField(jwtDocument.RootElement, "key");
-
-            if (key.Length < 32)
-                throw new ConfigurationValidationException("JWT signing key must contain at least 32 characters.");
-
-            var jwt = new JwtConfiguration(key, values[basePrefix + "jwt-issuer"], values[basePrefix + "jwt-audience"]);
+            var jwt = await ReadJwtAsync(jwtArn, values[basePrefix + "jwt-issuer"], values[basePrefix + "jwt-audience"],
+                deadline.Token, cancellationToken);
 
             stage = "read database auth secret";
 
@@ -136,6 +120,59 @@ public sealed class AwsRuntimeConfigurationLoader(
             // SDK/JSON exceptions can contain response bodies. Never retain them in startup errors.
             throw new InvalidOperationException($"Unable to {stage}. Check runtime configuration and access.");
         }
+    }
+
+    public async Task<JwtConfiguration> LoadJwtAsync(RuntimeEnvironment environment, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(InitializationTimeout);
+
+        try
+        {
+            var prefix = $"/mecanica/{environment.Name}/base/v2/";
+            string[] names = [prefix + "jwt-secret-arn", prefix + "jwt-issuer", prefix + "jwt-audience"];
+            var values = await LoadParametersAsync(names, deadline.Token, cancellationToken);
+            var arn = values[names[0]];
+            ValidateSecretArn(arn, environment, "base/jwt");
+            return await ReadJwtAsync(arn, values[names[1]], values[names[2]], deadline.Token, cancellationToken);
+        }
+        catch (ConfigurationValidationException exception)
+        {
+            throw new InvalidOperationException(exception.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new InvalidOperationException("JWT configuration was canceled or exceeded the 8-second deadline.");
+        }
+        catch (Exception)
+        {
+            // AWS and JSON exceptions can include unfiltered response content.
+            throw new InvalidOperationException("Unable to load JWT configuration. Check runtime configuration and access.");
+        }
+    }
+
+    private async Task<JwtConfiguration> ReadJwtAsync(string arn, string issuer, string audience,
+        CancellationToken cancellationToken, CancellationToken callerCancellation)
+    {
+        using var document = await ReadSecretAsync(arn, cancellationToken, callerCancellation);
+        var key = ReadField(document.RootElement, "key");
+        if (key.Length < 32)
+            throw new ConfigurationValidationException("JWT signing key must contain at least 32 characters.");
+
+        return new JwtConfiguration(key, issuer, audience);
+    }
+
+    private async Task<Dictionary<string, string>> LoadParametersAsync(string[] names,
+        CancellationToken cancellationToken, CancellationToken callerCancellation)
+    {
+        var response = await IntegrationMetrics.MeasureAsync(metrics, "ssm", "get_parameters", "bootstrap",
+            () => parameters.GetParametersAsync(new GetParametersRequest
+            {
+                Names = [.. names],
+                WithDecryption = false
+            }, cancellationToken).WaitAsync(cancellationToken), callerCancellation);
+        return ReadParameters(response, names);
     }
 
     private async Task<JsonDocument> ReadSecretAsync(string arn, CancellationToken cancellationToken, CancellationToken callerCancellation)

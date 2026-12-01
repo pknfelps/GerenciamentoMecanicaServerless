@@ -40,6 +40,41 @@ Parameters:
     AllowedPattern: '^sam/email/(hom|prd)/.+$'
 
 Resources:
+  OperationalEmailDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'mecanica-${Environment}-email-operacional-inbox-dlq'
+      FifoQueue: false
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      RedriveAllowPolicy:
+        redrivePermission: byQueue
+        sourceQueueArns:
+          - !Sub 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:mecanica-${Environment}-email-operacional-inbox'
+      Tags:
+        - {Key: Project, Value: mecanica}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: Component, Value: email}
+        - {Key: ManagedBy, Value: CloudFormation}
+
+  OperationalEmailQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'mecanica-${Environment}-email-operacional-inbox'
+      FifoQueue: false
+      MessageRetentionPeriod: 345600
+      VisibilityTimeout: 60
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt OperationalEmailDeadLetterQueue.Arn
+        maxReceiveCount: 5
+      Tags:
+        - {Key: Project, Value: mecanica}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: Component, Value: email}
+        - {Key: ManagedBy, Value: CloudFormation}
+
   EmailLogs:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -134,6 +169,12 @@ Resources:
       Value: !Ref ZipKey
 
 Outputs:
+  OperationalEmailQueueUrl:
+    Value: !Ref OperationalEmailQueue
+  OperationalEmailQueueArn:
+    Value: !GetAtt OperationalEmailQueue.Arn
+  OperationalEmailDeadLetterQueueArn:
+    Value: !GetAtt OperationalEmailDeadLetterQueue.Arn
   FunctionName:
     Value: !Ref EmailFunction
   FunctionVersion:
