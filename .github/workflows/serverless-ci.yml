@@ -1,16 +1,16 @@
-name: reusable-ci
+name: serverless-ci
 on:
-  workflow_call:
-    inputs:
-      component:
-        required: true
-        type: string
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
 permissions: {}
+concurrency:
+  group: serverless-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 defaults:
   run:
     shell: bash
 env:
-  COMPONENT: ${{ inputs.component }}
   AWS_REGION: us-east-1
   AWS_PAGER: ''
   DOTNET_NOLOGO: 'true'
@@ -24,11 +24,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Check component and repository
+      - name: Check repository
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = pknfelps/GerenciamentoMecanicaServerless
-          case "$COMPONENT" in auth|email) ;; *) exit 1 ;; esac
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
@@ -51,7 +50,7 @@ jobs:
           aws-region: us-east-1
           role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
           allowed-account-ids: '121754142617'
-          role-session-name: auth-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          role-session-name: serverless-ci-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Download and verify Auth.Contracts 1.0.0
         env:
           PACKAGE_SHA256: b9080cea9d303722ac072e89421505d728126cdb52d57549da4328b1e18ab4e9
@@ -67,13 +66,23 @@ jobs:
           printf '%s\n' "$PACKAGE_SHA256" | cmp - "$RUNNER_TEMP/package.sha256"
           printf '%s  %s\n' "$PACKAGE_SHA256" "artifacts/auth-contracts/$package" | sha256sum --check --strict
           echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-$PACKAGE_SHA256" >> "$GITHUB_ENV"
-      - name: Build and test the complete solution
+      - name: Build the complete solution
+        id: build
         run: |
-          set -euo pipefail
           docker info > /dev/null
           dotnet restore GerenciamentoMecanicaServerless.slnx
           dotnet build GerenciamentoMecanicaServerless.slnx -c Release --no-restore
-          dotnet test GerenciamentoMecanicaServerless.slnx -c Release --no-build --no-restore
+      - name: Test Auth and identity contracts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          result=0
+          for project in ApplicationTests AuthFunctionTests InfrastructureTests ContractTests; do
+            dotnet test "$project/$project.csproj" -c Release --no-build --no-restore || result=1
+          done
+          exit "$result"
+      - name: Test Email
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dotnet test EmailFunctionTests/EmailFunctionTests.csproj -c Release --no-build --no-restore
 
   configuration:
     runs-on: ubuntu-24.04
@@ -81,25 +90,25 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check component and repository
+      - name: Check repository
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = pknfelps/GerenciamentoMecanicaServerless
-          case "$COMPONENT" in auth|email) ;; *) exit 1 ;; esac
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
+        id: sam
         with:
           version: '1.167.0'
-      - name: Validate both SAM templates
-        run: |
-          set -euo pipefail
-          for component in auth email; do
-            sam validate --lint --template-file "templates/$component.yaml" --region "$AWS_REGION"
-          done
+      - name: Validate Auth SAM template
+        run: sam validate --lint --template-file templates/auth.yaml --region "$AWS_REGION"
+      - name: Validate Email SAM template
+        if: ${{ !cancelled() && steps.sam.outcome == 'success' }}
+        run: sam validate --lint --template-file templates/email.yaml --region "$AWS_REGION"
       - name: Validate workflows
+        if: ${{ !cancelled() && steps.sam.outcome == 'success' }}
         env:
           ACTIONLINT_VERSION: 1.7.12
         run: |

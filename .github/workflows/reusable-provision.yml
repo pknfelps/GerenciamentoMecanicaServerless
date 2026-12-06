@@ -11,6 +11,9 @@ on:
       artifact_commit:
         required: true
         type: string
+      reapply:
+        type: boolean
+        default: false
 permissions: {}
 defaults:
   run:
@@ -20,6 +23,7 @@ env:
   FUNCTION_RESOURCE: ${{ inputs.component == 'auth' && 'AuthFunction' || 'EmailFunction' }}
   TARGET_ENVIRONMENT: ${{ inputs.environment }}
   ARTIFACT_COMMIT: ${{ inputs.artifact_commit }}
+  DEPLOY_MODE: ${{ inputs.reapply && 'reapply' || 'deploy' }}
   STACK_NAME: mecanica-${{ inputs.environment }}-${{ inputs.component }}
   AWS_REGION: us-east-1
   AWS_PAGER: ''
@@ -186,7 +190,7 @@ jobs:
             .InvalidParameters == [] and (.Parameters | length == 2 and all(.[]; .Type == "String") and
             any(.[]; (.Name | endswith("/invocation-arn")) and .Value == $arn) and
             any(.[]; (.Name | endswith("/contract-version")) and .Value == "1"))
-          ' "$RUNNER_TEMP/email.json" > /dev/null || { echo '::error::Conclua email-provision com contrato v1 antes de auth-provision.'; exit 1; }
+          ' "$RUNNER_TEMP/email.json" > /dev/null || { echo '::error::Conclua serverless-deploy com component=email e contrato v1 antes de implantar auth.'; exit 1; }
       - name: Check initialized database schemas
         if: ${{ inputs.component == 'auth' }}
         run: |
@@ -198,7 +202,7 @@ jobs:
                (.commit | test("^[0-9a-f]{40}$")) and del(.commit) == $target and
                .operationalVersion == "2.1.0" and .identityVersion == "1.0.0"
              ' <<< "$ready" > /dev/null; then
-            echo '::error::Conclua database-provision com os dois schemas inicializados antes de auth-provision.'
+            echo '::error::Conclua database-provision com os dois schemas inicializados antes de implantar auth.'
             exit 1
           fi
           printf "\nDatabase revision: \`%s\`.\n" "$(jq -r .commit <<< "$ready")" >> "$GITHUB_STEP_SUMMARY"
@@ -227,11 +231,16 @@ jobs:
             --parameter-overrides "${parameters[@]}" \
             --no-confirm-changeset --no-fail-on-empty-changeset --no-progressbar \
             | tee artifacts/deploy/sam-deploy.txt
-          aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].Outputs' --output json > artifacts/deploy/outputs.json
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].{Parameters:Parameters,Outputs:Outputs}' --output json > "$RUNNER_TEMP/stack.json"
+          jq -e --arg commit "$ARTIFACT_COMMIT" '
+            [.Parameters[] | select(.ParameterKey == "ArtifactCommit") | .ParameterValue] == [$commit]
+          ' "$RUNNER_TEMP/stack.json" > /dev/null
+          jq '.Outputs' "$RUNNER_TEMP/stack.json" > artifacts/deploy/outputs.json
+          version="$(jq -er '.[] | select(.OutputKey == "FunctionVersion") | .OutputValue | select(test("^[1-9][0-9]*$"))' artifacts/deploy/outputs.json)"
+          alias_version="$(aws lambda get-alias --function-name "$STACK_NAME" --name live --query 'FunctionVersion' --output text)"
+          test "$alias_version" = "$version"
           if [ "$COMPONENT" = auth ]; then
-            version="$(jq -er '.[] | select(.OutputKey == "FunctionVersion") | .OutputValue | select(test("^[1-9][0-9]*$"))' artifacts/deploy/outputs.json)"
-            alias_version="$(aws lambda get-alias --function-name "$STACK_NAME" --name live --query 'FunctionVersion' --output text)"
-            test "$alias_version" = "$version"
             sync_contract="$(aws ssm get-parameter --name "/mecanica/$TARGET_ENVIRONMENT/auth/v2/api-sync-version" --query 'Parameter.Value' --output text)"
             test "$sync_contract" = "1:$version"
             authorizer_name="mecanica-$TARGET_ENVIRONMENT-jwt-authorizer"
@@ -241,7 +250,7 @@ jobs:
             test "$(aws lambda get-alias --function-name "$authorizer_name" --name live --query FunctionVersion --output text)" = "$authorizer_version"
           fi
           {
-            echo "SAM concluido: $STACK_NAME; ambiente: $TARGET_ENVIRONMENT; codigo/template: $ARTIFACT_COMMIT; workflow: $GITHUB_SHA."
+            echo "SAM concluido ($DEPLOY_MODE): $STACK_NAME; ambiente: $TARGET_ENVIRONMENT; codigo/template: $ARTIFACT_COMMIT; workflow: $GITHUB_SHA."
             echo "ZIP: $ZIP_KEY; S3 VersionId: $ZIP_VERSION."
             echo 'Nome, versao e ARN de invocacao:'
             jq -r '.[] | select(.OutputKey == "FunctionName" or .OutputKey == "FunctionVersion" or .OutputKey == "InvocationArn" or .OutputKey == "AuthorizerArn" or .OutputKey == "AuthorizerVersion") | "- \(.OutputKey): \(.OutputValue)"' artifacts/deploy/outputs.json

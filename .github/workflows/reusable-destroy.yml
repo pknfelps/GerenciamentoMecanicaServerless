@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           functions="$(aws lambda list-functions --query "Functions[?FunctionName=='mecanica-$TARGET_ENVIRONMENT-auth'].FunctionName" --output json)"
-          jq -e 'type == "array" and length == 0' <<< "$functions" > /dev/null || { echo '::error::Conclua auth-destroy antes de email-destroy.'; exit 1; }
+          jq -e 'type == "array" and length == 0' <<< "$functions" > /dev/null || { echo '::error::Conclua serverless-destroy com component=auth antes de remover email.'; exit 1; }
           cluster="mecanica-$TARGET_ENVIRONMENT-eks"
           clusters="$(aws eks list-clusters --query clusters --output json)"
           jq -e 'type == "array" and all(.[]; type == "string")' <<< "$clusters" > /dev/null
@@ -117,7 +117,7 @@ jobs:
             --query 'SecurityGroups[].{Id:GroupId,Egress:IpPermissionsEgress}' --output json)"
           if ! jq -e 'type == "array" and all(.[]; (.Id | type == "string") and (.Egress | type == "array" and length == 0))' \
             <<< "$groups" > /dev/null; then
-            echo "::error::$TARGET_ENVIRONMENT: regras de saida do componente remanescentes ou resposta invalida. Conclua $COMPONENT-destroy."
+            echo "::error::$TARGET_ENVIRONMENT: regras de saida do componente remanescentes ou resposta invalida. Repita serverless-destroy com component=$COMPONENT."
             exit 1
           fi
           group_ids="$(jq -r '.[].Id' <<< "$groups")"
@@ -125,7 +125,7 @@ jobs:
             interfaces="$(aws ec2 describe-network-interfaces --filters "Name=group-id,Values=$group" \
               --query 'NetworkInterfaces[].NetworkInterfaceId' --output json)"
             if ! jq -e 'type == "array" and length == 0' <<< "$interfaces" > /dev/null; then
-              echo "::error::$TARGET_ENVIRONMENT: ENIs do componente no SG $group pendentes ou resposta invalida. Aguarde a liberacao e repita $COMPONENT-destroy."
+              echo "::error::$TARGET_ENVIRONMENT: ENIs do componente no SG $group pendentes ou resposta invalida. Aguarde a liberacao e repita serverless-destroy com component=$COMPONENT."
               exit 1
             fi
           done

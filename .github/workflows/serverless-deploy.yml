@@ -1,74 +1,109 @@
 name: serverless-deploy
-run-name: serverless-deploy / ${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }} / ${{ github.sha }}
+run-name: Deploy ${{ inputs.component }} / ${{ inputs.environment }} / ${{ inputs.artifact_commit || github.sha }}
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: Develop/hom ou main/prd
+        description: develop/hom ou main/prd
         required: true
         default: hom
         type: choice
         options: [hom, prd]
+      component:
+        description: Componente a implantar
+        required: true
+        default: all
+        type: choice
+        options: [all, auth, email]
+      artifact_commit:
+        description: SHA publicado para reaplicar. Vazio publica o SHA da execução.
+        required: false
+        type: string
+        default: ''
 
 permissions: {}
 concurrency:
-  group: serverless-deploy-${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
+  group: serverless-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
-  publish-email:
-    uses: ./.github/workflows/reusable-publish.yml
-    concurrency:
-      group: email-${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
-      cancel-in-progress: false
+  select:
+    name: Validar ambiente, componente e revisão
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
-      id-token: write
-    with:
-      component: email
-      environment: ${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
+    outputs:
+      revision: ${{ steps.selection.outputs.revision }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ inputs.artifact_commit != '' && '0' || '1' }}
+          persist-credentials: false
+      - id: selection
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          COMPONENT: ${{ inputs.component }}
+          ARTIFACT_COMMIT: ${{ inputs.artifact_commit }}
+        run: bash scripts/serverless/validate-operation.sh deploy "$ENVIRONMENT" "$COMPONENT" "$ARTIFACT_COMMIT"
 
-  provision-email:
-    needs: publish-email
-    uses: ./.github/workflows/reusable-provision.yml
-    concurrency:
-      group: email-${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
-      cancel-in-progress: false
+  publish-email:
+    needs: select
+    if: inputs.artifact_commit == '' && contains(fromJSON('["email","all"]'), inputs.component)
+    uses: ./.github/workflows/reusable-publish.yml
     permissions:
       contents: read
       actions: read
       id-token: write
     with:
       component: email
-      environment: ${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
-      artifact_commit: ${{ github.sha }}
+      environment: ${{ inputs.environment }}
 
   publish-auth:
+    needs: select
+    if: inputs.artifact_commit == '' && contains(fromJSON('["auth","all"]'), inputs.component)
     uses: ./.github/workflows/reusable-publish.yml
-    concurrency:
-      group: auth-${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
-      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
       id-token: write
     with:
       component: auth
-      environment: ${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
+      environment: ${{ inputs.environment }}
+
+  provision-email:
+    needs: [select, publish-email]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      contains(fromJSON('["email","all"]'), inputs.component) &&
+      (needs.publish-email.result == 'success' ||
+       (inputs.artifact_commit != '' && needs.publish-email.result == 'skipped'))
+    uses: ./.github/workflows/reusable-provision.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      component: email
+      environment: ${{ inputs.environment }}
+      artifact_commit: ${{ needs.select.outputs.revision }}
+      reapply: ${{ inputs.artifact_commit != '' }}
 
   provision-auth:
-    needs: [publish-auth, provision-email]
+    needs: [select, publish-auth, provision-email]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      (inputs.component == 'auth' ||
+       (inputs.component == 'all' && needs.provision-email.result == 'success')) &&
+      (needs.publish-auth.result == 'success' ||
+       (inputs.artifact_commit != '' && needs.publish-auth.result == 'skipped'))
     uses: ./.github/workflows/reusable-provision.yml
-    concurrency:
-      group: auth-${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
-      cancel-in-progress: false
     permissions:
       contents: read
-      actions: read
       id-token: write
     with:
       component: auth
-      environment: ${{ inputs.environment || (github.ref_name == 'develop' && 'hom' || 'prd') }}
-      artifact_commit: ${{ github.sha }}
+      environment: ${{ inputs.environment }}
+      artifact_commit: ${{ needs.select.outputs.revision }}
+      reapply: ${{ inputs.artifact_commit != '' }}
