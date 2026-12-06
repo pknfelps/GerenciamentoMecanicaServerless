@@ -105,17 +105,17 @@ Mecanica.Auth mede solicitações de código e confirmações/duração por resu
 
 ## Workflows, artefatos e operação AWS
 
-| Auth | Email | Fluxo compartilhado |
-|---|---|---|
-| [serverless-deploy](.github/workflows/serverless-deploy.yml) | Email e auth | Disparo manual ou push/merge develop/hom ou main/prd. Publica os dois componentes e implanta email antes de auth, usando o mesmo SHA |
-| [auth-ci](.github/workflows/auth-ci.yml) | [email-ci](.github/workflows/email-ci.yml) | PR/manual: solução completa, ambos SAMs, actionlint |
-| [auth-publish](.github/workflows/auth-publish.yml) | [email-publish](.github/workflows/email-publish.yml) | Manual: testes/build SAM → ZIP/template/checksum imutável; OpenAPI somente auth |
-| [auth-provision](.github/workflows/auth-provision.yml) | [email-provision](.github/workflows/email-provision.yml) | Manual: environment/artifact_commit, rede/dependências/VersionId → deploy SAM |
-| [auth-destroy](.github/workflows/auth-destroy.yml) | [email-destroy](.github/workflows/email-destroy.yml) | Manual: consumidores ausentes → sam delete → ENIs/egress ausentes |
+| Entrada | Operação |
+|---|---|
+| [CI](.github/workflows/serverless-ci.yml) | PR para develop/main ou execução manual. Compila a solução uma vez e mostra testes e validações SAM de Auth e Email em etapas próprias. |
+| [Deploy](.github/workflows/serverless-deploy.yml) | Manual com `environment` e `component` (`auth`, `email` ou `all`). O campo `artifact_commit` é opcional. |
+| [Destroy](.github/workflows/serverless-destroy.yml) | Manual com `environment` e `component`. A seleção inicial é `auth`. |
 
-Em um ambiente vazio, concluir base/SMTP4dev e database-provision antes de executar serverless-deploy. A pipeline confere os esquemas e a confirmação do Job no SSM. provision-auth aguarda publish-auth e provision-email. Antes de implantar a API, confirmar EmailFunction e AuthFunction publicadas. O parâmetro auth/v2/api-sync-version informa a versão do contrato privado e deve corresponder à versão numérica do alias live. Em seguida, implantar a API e publicar o Gateway com os contratos dessas revisões.
+No Deploy, deixe `artifact_commit` vazio para publicar e implantar o SHA da execução. Para reaplicar uma revisão, informe o SHA completo já publicado para o componente e ambiente. A opção `all` usa o mesmo SHA para as duas stacks e implanta Email antes de Auth. Com o SHA preenchido, o workflow baixa o template com checksum e usa o VersionId do ZIP já publicado. O resumo registra o modo da execução, o SHA selecionado, o ZIP e a versão efetiva do alias. O SAM aceita reaplicações sem mudanças.
 
-Wrappers fixam componente; quatro reusable-*.yml concentram etapas comuns com allowlists. Develop/hom e main/prd, OIDC e filas por componente/ambiente; sem aprovação adicional. Required checks configuration/dotnet preservados como gates finais do auth-ci, abrangendo também EmailFunction e seu SAM. Role CI somente leitura do pacote; Environment AWS_ROLE_ARN para auth e **AWS_EMAIL_ROLE_ARN** para email. Ver [Workflows Serverless](.github/workflows).
+Em ambiente vazio, conclua base/SMTP4dev e database-provision antes de executar Deploy com `component=all`. A implantação isolada de Auth exige Email já disponível. Antes de implantar a API, confirme as duas funções e a correspondência entre `auth/v2/api-sync-version` e a versão numérica do alias `live`.
+
+Em Destroy, `all` remove Auth antes de Email. As checagens de Gateway, API e rede continuam sendo feitas por componente. Deploy e Destroy compartilham uma fila por ambiente. Os Environments GitHub, as permissões OIDC e as aprovações existentes se aplicam a cada operação. Use develop/hom ou main/prd. CI preserva os checks obrigatórios `configuration` e `dotnet`. Role CI somente leitura do pacote. Os Environments fornecem `AWS_ROLE_ARN` para Auth e `AWS_EMAIL_ROLE_ARN` para Email.
 
 Auth usa o SG da base e uma role persistente do bootstrap. O Gateway invoca as rotas de identidade na versão numérica da AuthFunction.
 
@@ -123,7 +123,7 @@ A stack auth também publica a Lambda Authorizer `mecanica-{ambiente}-jwt-author
 
 ZIP usa chave nativa sam/auth/ambiente/commit e bucket versionado. Template imutável fixa **Bucket/Key/Version** antes do checksum. Republicação idêntica conserva VersionId original após comparar ZIP/template; divergência ou template antigo sem Version exige commit novo. Provision confere a versão exata e SAM usa Code.S3ObjectVersion. A chave é gravável, mas nova versão corrente não altera a seleção publicada.
 
-No SAM CLI 1.167.0, CodeUri objeto preserva ZIP no sam delete; stack/templates operacionais são removidos. Contratos, artefatos de outras revisões, bucket, IAM e SG da base persistem. Auth-destroy exige Gateway/VPC Link ausentes e, ao final, ausência de ENIs/egress; pendência bloqueia sem exclusão manual/espera automática. Ordem: Gateway → API/auth → banco/email → base/SMTP4dev. Email-destroy checa API/auth antes de remover somente a stack email.
+No SAM CLI 1.167.0, CodeUri objeto preserva ZIP no sam delete; stack/templates operacionais são removidos. Contratos, artefatos de outras revisões, bucket, IAM e SG da base persistem. O descarte de Auth exige Gateway e VPC Link ausentes. O de Email exige API e Auth ausentes. Cada etapa confirma a liberação de ENIs e egress. A ordem é Gateway → API e Auth → banco e Email → base e SMTP4dev.
 
 [Contratos SSM](https://github.com/pknfelps/GerenciamentoMecanicaSistema/blob/develop/docs/arquitetura/CONTRATOS_ENTRE_REPOSITORIOS.md) · [GitHub Actions](https://github.com/pknfelps/GerenciamentoMecanicaServerless/actions).
 
