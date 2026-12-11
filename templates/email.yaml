@@ -44,7 +44,6 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       QueueName: !Sub 'mecanica-${Environment}-email-operacional-inbox-dlq'
-      FifoQueue: false
       MessageRetentionPeriod: 1209600
       SqsManagedSseEnabled: true
       RedriveAllowPolicy:
@@ -61,7 +60,6 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       QueueName: !Sub 'mecanica-${Environment}-email-operacional-inbox'
-      FifoQueue: false
       MessageRetentionPeriod: 345600
       VisibilityTimeout: 60
       ReceiveMessageWaitTimeSeconds: 20
