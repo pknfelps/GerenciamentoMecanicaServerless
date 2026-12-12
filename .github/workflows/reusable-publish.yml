@@ -76,7 +76,11 @@ jobs:
           docker info > /dev/null
           dotnet restore GerenciamentoMecanicaServerless.slnx
           dotnet build GerenciamentoMecanicaServerless.slnx -c Release --no-restore
-          dotnet test GerenciamentoMecanicaServerless.slnx -c Release --no-build --no-restore
+          result=0
+          for project in ApplicationTests AuthFunctionTests InfrastructureTests ContractTests EmailFunctionTests; do
+            dotnet test "$project/$project.csproj" -c Release --no-build --no-restore || result=1
+          done
+          exit "$result"
       - name: Build Function with SAM
         run: |
           set -euo pipefail
