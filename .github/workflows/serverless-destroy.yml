@@ -1,0 +1,65 @@
+name: serverless-destroy
+run-name: Destroy ${{ inputs.component }} / ${{ inputs.environment }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: develop/hom ou main/prd
+        required: true
+        default: hom
+        type: choice
+        options: [hom, prd]
+      component:
+        description: Componente a remover
+        required: true
+        default: auth
+        type: choice
+        options: [auth, email, all]
+
+permissions: {}
+concurrency:
+  group: serverless-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Validar ambiente e componente
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          COMPONENT: ${{ inputs.component }}
+        run: bash scripts/serverless/validate-operation.sh destroy "$ENVIRONMENT" "$COMPONENT"
+
+  destroy-auth:
+    needs: select
+    if: contains(fromJSON('["auth","all"]'), inputs.component)
+    uses: ./.github/workflows/reusable-destroy.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      component: auth
+      environment: ${{ inputs.environment }}
+
+  destroy-email:
+    needs: [select, destroy-auth]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      (inputs.component == 'email' ||
+       (inputs.component == 'all' && needs.destroy-auth.result == 'success'))
+    uses: ./.github/workflows/reusable-destroy.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      component: email
+      environment: ${{ inputs.environment }}
