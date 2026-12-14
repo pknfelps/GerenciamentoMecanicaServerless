@@ -13,7 +13,7 @@ using System.Text.Json;
 namespace EmailFunctionTests;
 
 [NonParallelizable]
-public sealed class SmtpEmailSenderTests
+public sealed partial class SmtpEmailSenderTests
 {
     private const string Configuration = """
     {
