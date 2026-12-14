@@ -99,13 +99,20 @@ Resources:
       PackageType: Zip
       Runtime: dotnet10
       Architectures: [x86_64]
-      Handler: GerenciamentoMecanica.Serverless.EmailFunction::GerenciamentoMecanica.Serverless.EmailFunction.FunctionHandler::HandleAsync
+      Handler: GerenciamentoMecanica.Serverless.EmailFunction::GerenciamentoMecanica.Serverless.EmailFunction.EventHandler::HandleAsync
       Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mecanica-${Environment}-email-runtime'
       VpcConfig:
         SubnetIds: !Ref WorkloadSubnetIds
         SecurityGroupIds: [!Ref EmailSecurityGroupId]
       MemorySize: 512
       Timeout: 6
+      Events:
+        OperationalEmail:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OperationalEmailQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
       AutoPublishAlias: live
       AutoPublishAliasAllProperties: true
       Environment:

@@ -80,9 +80,27 @@ jobs:
             dotnet test "$project/$project.csproj" -c Release --no-build --no-restore || result=1
           done
           exit "$result"
-      - name: Test Email
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          repository: pknfelps/GerenciamentoMecanicaInfraestrutura
+          ref: 79bee0d9fceedb0f6219220623ee10fcda611e25
+          path: .ci-infrastructure
+          persist-credentials: false
+      - name: Start local SQS for operational Email tests
+        id: saga
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: .ci-infrastructure
+        run: |
+          python3 local/saga/sqs.py up --include-email
+          echo "SAGA_SQS_TEST_MANIFEST=$PWD/.aws-emulator/saga/endpoints.json" >> "$GITHUB_ENV"
+      - name: Test Email
+        if: ${{ !cancelled() && steps.saga.outcome == 'success' }}
         run: dotnet test EmailFunctionTests/EmailFunctionTests.csproj -c Release --no-build --no-restore
+      - name: Stop local SQS
+        if: ${{ always() && (steps.saga.outcome == 'success' || steps.saga.outcome == 'failure') }}
+        working-directory: .ci-infrastructure
+        run: python3 local/saga/sqs.py down
 
   configuration:
     runs-on: ubuntu-24.04
