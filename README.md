@@ -117,7 +117,9 @@ Em ambiente vazio, conclua base/SMTP4dev e database-provision antes de executar 
 
 Em Destroy, `all` remove Auth antes de Email. As checagens de Gateway, API e rede continuam sendo feitas por componente. Deploy e Destroy compartilham uma fila por ambiente. Os Environments GitHub, as permissões OIDC e as aprovações existentes se aplicam a cada operação. Use develop/hom ou main/prd. CI preserva os checks obrigatórios `configuration` e `dotnet`. Role CI somente leitura do pacote. Os Environments fornecem `AWS_ROLE_ARN` para Auth e `AWS_EMAIL_ROLE_ARN` para Email.
 
-Auth usa o SG da base e uma role persistente do bootstrap. O Gateway invoca as rotas de identidade na versão numérica da AuthFunction.
+Auth usa o SG da base e uma role persistente do bootstrap. O Gateway invoca as rotas de identidade pelo alias `live` da AuthFunction. O catálogo `auth/v2/invocation-arn` e o output SAM `InvocationArn` apontam para esse alias; `function-version` e `api-sync-version=1:<versão>` conservam a versão numérica para rastreabilidade e sincronização privada.
+
+Para adotar a REQ-08-09, aplique primeiro as permissões do bootstrap de Infraestrutura, publique uma nova revisão deste template e implante Auth antes de reaplicar o Gateway. Artefatos antigos que publicam ARN numérico são rejeitados pelo provisionamento atual; não altere o conteúdo de um artefato já publicado. Após a troca, atualizar `live` com as mesmas rotas não exige novo deploy do Gateway. Mudanças de contrato público, destinos ou configuração de autenticação exigem `gateway-provision` com conferência de OpenAPI. A migração e uma atualização posterior do alias ainda precisam de evidência em Hom.
 
 A stack auth também publica a Lambda Authorizer `mecanica-{ambiente}-jwt-authorizer` com alias `live`. As duas funções usam o mesmo ZIP imutável, com handlers e roles próprios. A Authorizer consulta somente os três parâmetros JWT do ambiente e o segredo em `AWSCURRENT`. Para JWTs válidos, o Gateway recebe `userId` e `role` no contexto autenticado. O parâmetro `auth/v2/authorizer-arn` aponta para o alias `live` e o provisionamento confere a versão publicada.
 

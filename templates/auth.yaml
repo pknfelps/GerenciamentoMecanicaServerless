@@ -172,7 +172,7 @@ Resources:
       Name: !Sub '/mecanica/${Environment}/auth/v2/invocation-arn'
       Type: String
       Tier: Standard
-      Value: !Ref AuthFunction.Version
+      Value: !Ref AuthFunction.Alias
 
   ZipKeyParameter:
     Type: AWS::SSM::Parameter
@@ -220,8 +220,8 @@ Outputs:
     Description: Versao numerica publicada, sem $LATEST.
     Value: !GetAtt AuthFunction.Version.Version
   InvocationArn:
-    Description: ARN qualificado pela versao numerica para o Gateway.
-    Value: !Ref AuthFunction.Version
+    Description: ARN estavel do alias live para o Gateway.
+    Value: !Ref AuthFunction.Alias
   ZipKey:
     Description: Chave S3 do ZIP empacotado pelo SAM.
     Value: !Ref ZipKey

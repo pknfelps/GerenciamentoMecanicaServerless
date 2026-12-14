@@ -92,9 +92,11 @@ jobs:
                 $authorizer.Runtime == "dotnet10" and $authorizer.Architectures == ["x86_64"] and
                 $authorizer.AutoPublishAlias == "live" and $authorizer.AutoPublishAliasAllProperties == true and
                 ($authorizer.Handler | endswith(".JwtAuthorizerHandler::HandleAsync"))) and
-              .Resources.ApiSyncContractParameter.Properties.Value["Fn::Join"][1][0] == "1"
+              .Resources.ApiSyncContractParameter.Properties.Value["Fn::Join"][1][0] == "1" and
+              .Resources.InvocationArnParameter.Properties.Value == {"Ref": "AuthFunction.Alias"} and
+              .Outputs.InvocationArn.Value == {"Ref": "AuthFunction.Alias"}
             ' "$template" > /dev/null || {
-              echo '::error::Publique auth com telemetria, contrato de sincronizacao v1 e Authorizer com alias live.'; exit 1;
+              echo '::error::Publique uma nova revisao de auth com telemetria, sincronizacao v1 e aliases live de Auth e Authorizer.'; exit 1;
             }
           fi
           jq -e '
@@ -241,6 +243,8 @@ jobs:
           alias_version="$(aws lambda get-alias --function-name "$STACK_NAME" --name live --query 'FunctionVersion' --output text)"
           test "$alias_version" = "$version"
           if [ "$COMPONENT" = auth ]; then
+            invocation_arn="$(aws ssm get-parameter --name "/mecanica/$TARGET_ENVIRONMENT/auth/v2/invocation-arn" --query 'Parameter.Value' --output text)"
+            test "$invocation_arn" = "arn:aws:lambda:$AWS_REGION:121754142617:function:$STACK_NAME:live"
             sync_contract="$(aws ssm get-parameter --name "/mecanica/$TARGET_ENVIRONMENT/auth/v2/api-sync-version" --query 'Parameter.Value' --output text)"
             test "$sync_contract" = "1:$version"
             authorizer_name="mecanica-$TARGET_ENVIRONMENT-jwt-authorizer"
@@ -255,7 +259,7 @@ jobs:
             echo 'Nome, versao e ARN de invocacao:'
             jq -r '.[] | select(.OutputKey == "FunctionName" or .OutputKey == "FunctionVersion" or .OutputKey == "InvocationArn" or .OutputKey == "AuthorizerArn" or .OutputKey == "AuthorizerVersion") | "- \(.OutputKey): \(.OutputValue)"' artifacts/deploy/outputs.json
             if [ "$COMPONENT" = auth ]; then
-              echo 'OpenTelemetry/New Relic e X-Ray ativos; ingestao nao comprovada pelo workflow. Atualize o Gateway para esta versao numerica e contrato 2.1.0.'
+              echo 'Aliases live de Auth e Authorizer conferidos. Uma nova versao com as mesmas rotas dispensa reaplicar o Gateway. Mudancas de rotas, destinos ou autenticacao exigem gateway-provision e checagem de OpenAPI. Ingestao New Relic nao comprovada pelo workflow.'
             else
               echo 'Alias live/contrato v1 publicados; captura SMTP privada, sem entrega externa ou endpoint HTTP.'
             fi
