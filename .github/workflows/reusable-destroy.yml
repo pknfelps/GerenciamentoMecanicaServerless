@@ -8,6 +8,9 @@ on:
       environment:
         required: true
         type: string
+      infrastructure_revision:
+        required: true
+        type: string
 permissions: {}
 defaults:
   run:
@@ -47,6 +50,12 @@ jobs:
           set -euo pipefail
           case "$TARGET_ENVIRONMENT" in hom) branch=develop ;; prd) branch=main ;; *) exit 1 ;; esac
           test "$GITHUB_REF" = "refs/heads/$branch"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: pknfelps/GerenciamentoMecanicaInfraestrutura
+          ref: ${{ inputs.infrastructure_revision }}
+          path: .removal-tools
+          persist-credentials: false
       - uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
         with:
           version: '1.167.0'
@@ -98,7 +107,14 @@ jobs:
             jq -e '.items | type == "array" and length == 0' "$RUNNER_TEMP/api-resources.json" > /dev/null || { echo '::error::Conclua API destroy: pods/ReplicaSets ainda existem.'; exit 1; }
           fi
 
+      - name: Confirm the component stack boundary and versioned artifacts
+        id: boundary
+        run: |
+          set -euo pipefail
+          python3 -B .removal-tools/operations/environment_removal.py sam-plan --environment "$TARGET_ENVIRONMENT" --owner "$COMPONENT" --report "$RUNNER_TEMP/sam-boundary.json"
+          echo "stack_present=$(jq -r .stackPresent "$RUNNER_TEMP/sam-boundary.json")" >> "$GITHUB_OUTPUT"
       - name: Delete component with SAM
+        if: steps.boundary.outputs.stack_present == 'true'
         run: |
           set -euo pipefail
           sam delete \
@@ -131,3 +147,10 @@ jobs:
           done
 
           echo "Descarte $COMPONENT confirmado em $TARGET_ENVIRONMENT: sem ENIs ou regras de saida remanescentes." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: sam-boundary-${{ inputs.component }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sam-boundary.json
+          if-no-files-found: ignore
+          retention-days: 7
