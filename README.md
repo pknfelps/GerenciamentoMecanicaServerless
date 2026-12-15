@@ -1,35 +1,40 @@
 # Funções serverless da oficina
 
-AuthFunction .NET 10 autentica Admin e Mechanic por senha, administra suas contas e autentica clientes por documento e código de uso único. A função mantém os dados de identidade em mecanica_identity. A API da oficina sincroniza o cadastro de acesso do cliente por Invoke privado. EmailFunction concentra SMTP/MIME e captura no SMTP4dev, sem relay externo.
+AuthFunction .NET 10 autentica Admin e Mechanic por senha, administra suas contas e autentica clientes por documento e código de uso único. A função mantém os dados de identidade em mecanica_identity. Atendimento sincroniza o cadastro de acesso do cliente por Invoke privado; a integração da API legada também permanece declarada. EmailFunction concentra SMTP/MIME e captura no SMTP4dev, sem relay externo.
 
 ## Estrutura e arquitetura
 
-~~~mermaid
+```mermaid
 flowchart LR
-    GW["Gateway"] -->|versao numerica| AUTH
-    API["API da oficina"] -->|IAM / alias live| EMAIL
-    API -->|"Sincronizar acesso por IAM - alias live"| AUTH
-    subgraph FUNCTIONS["Repositorio Serverless: duas stacks SAM"]
-        AUTH["AuthFunction: login, contas internas e códigos"]
-        EMAIL["EmailFunction: MIME e SMTP"]
-        EXT["Extensao Collector"]
-        AUTH -->|IAM / alias live| EMAIL
-        AUTH -->|OTLP em loopback| EXT
-    end
-    CONFIG["SSM e Secrets Manager"] -.->|inicializacao| AUTH
-    AUTH -->|identidade e autenticação / TLS| DB[("mecanica_identity no RDS")]
-    EMAIL -->|NLB interno / TCP 2525| SMTP["SMTP4dev privado no EKS"]
-    EXT -->|OTLP HTTPS| NR["New Relic"]
-    EMAIL -->|JSON tecnico| LOG["CloudWatch Logs"]
-~~~
+    GW["REST API Gateway — Infraestrutura"] -->|Versão numérica| AUTH["AuthFunction — stack auth"]
+    GW -->|"Bearer / alias live"| AZ["Authorizer — stack auth, role própria"]
+    A["Atendimento"] -->|"Sincronização / Invoke IAM live"| AUTH
+    AUTH -->|"Login por código / Invoke IAM live"| EMAIL["EmailFunction — stack email"]
+    OS["OS / outbox"] -->|SendEmail| Q["SQS operacional + DLQ — stack email"]
+    Q -->|Event source mapping| EMAIL
+    AUTH -->|"TLS 5432 / mecanica_auth"| DB[("mecanica_identity — RDS de BancoDados")]
+    EMAIL -->|"NLB 2525 / NodePort 30025"| SMTP["SMTP4dev — base Infraestrutura"]
+    AUTH --> EXT["Extensão Collector"]
+    EXT -->|OTLP HTTPS| NR["New Relic — configuração persistente"]
+    EMAIL --> LOG["CloudWatch Logs"]
+    BOOT["Bootstrap: roles Lambda e metadados de credenciais"] -.-> AUTH
+    BOOT -.-> AZ
+    BOOT -.-> EMAIL
+```
+
+[Topologia e propriedade dos recursos da Fase 4](https://github.com/pknfelps/GerenciamentoMecanicaInfraestrutura/blob/c46a44eff6b198a08edb62f0ee91141c5872dcda/docs/arquitetura/topologia.md).
+
+Este repositório opera duas stacks SAM. A stack Auth contém AuthFunction e Lambda Authorizer, com roles distintas; a stack Email contém a função, entrada SQS, DLQ e vínculo de consumo operacional. Infraestrutura mantém as roles runtime persistentes no bootstrap, os SGs reservados e a base/NLB/SMTP; SAM mantém os egress das funções. Auth e Email têm conectividade VPC; o Authorizer não possui `VpcConfig`.
+
+Identidade pertence funcionalmente a Serverless, mas o SQL `InitIdentity.sql` ainda está em BancoDados e é aplicado pelo Job administrativo desse proprietário. Não há SQL de schema versionado aqui na revisão documentada. Email recebe códigos por Invoke privado de Auth e e-mails operacionais de OS por SQS; são caminhos distintos. O Compositor não executa dentro destas funções.
 
 | Projeto | Responsabilidade |
 |---|---|
 | Domain | Identidade, status e elegibilidade; sem AWS/banco |
 | Application | Caso de uso e interfaces de consulta/emissão |
 | Infrastructure | Configuração AWS, PostgreSQL, documentos/JWT e métricas de acessos |
-| AuthFunction | Handler REST proxy, bootstrap/runtime reutilizável e composição OTel |
-| EmailFunction | Contrato Invoke privado e transporte SMTP centralizado; sem banco/JWT |
+| AuthFunction | Handlers REST proxy e Authorizer, bootstrap/runtime reutilizável e composição OTel da autenticação |
+| EmailFunction | Contratos Invoke/SQS e transporte SMTP centralizado; sem banco/JWT |
 | EmailFunctionTests | Contrato, configuração, handler e captura SMTP4dev descartável |
 | ApplicationTests/ContractTests/InfrastructureTests/AuthFunctionTests | Regras, pacote, configuração/adaptadores/PostgreSQL e contrato do handler |
 
