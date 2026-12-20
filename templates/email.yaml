@@ -39,6 +39,9 @@ Parameters:
     Type: String
     AllowedPattern: '^sam/email/(hom|prd)/.+$'
 
+Conditions:
+  EmailTelemetryHom: !Equals [!Ref Environment, hom]
+
 Resources:
   OperationalEmailDeadLetterQueue:
     Type: AWS::SQS::Queue
@@ -89,6 +92,17 @@ Resources:
       ToPort: !Ref SmtpPort
       Description: Captura SMTP no NLB interno do ambiente
 
+  HttpsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Condition: EmailTelemetryHom
+    Properties:
+      GroupId: !Ref EmailSecurityGroupId
+      CidrIp: 0.0.0.0/0
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      Description: Secrets Manager e Collector de Hom via NAT existente
+
   EmailFunction:
     Type: AWS::Serverless::Function
     DependsOn: [SmtpEgress]
@@ -99,6 +113,10 @@ Resources:
       PackageType: Zip
       Runtime: dotnet10
       Architectures: [x86_64]
+      Layers: !If
+        - EmailTelemetryHom
+        - ['arn:aws:lambda:us-east-1:184161586896:layer:opentelemetry-collector-amd64-0_22_0:1']
+        - !Ref AWS::NoValue
       Handler: GerenciamentoMecanica.Serverless.EmailFunction::GerenciamentoMecanica.Serverless.EmailFunction.EventHandler::HandleAsync
       Role: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mecanica-${Environment}-email-runtime'
       VpcConfig:
@@ -118,6 +136,11 @@ Resources:
       Environment:
         Variables:
           Runtime__Environment: !Ref Environment
+          Telemetry__Enabled: !If [EmailTelemetryHom, 'true', 'false']
+          OTEL_EXPORTER_OTLP_ENDPOINT: !If [EmailTelemetryHom, 'http://127.0.0.1:4318', !Ref AWS::NoValue]
+          OPENTELEMETRY_COLLECTOR_CONFIG_URI: !If [EmailTelemetryHom, '/var/task/Observability/collector.yaml', !Ref AWS::NoValue]
+          NEW_RELIC_LICENSE_KEY_SECRET: !If [EmailTelemetryHom, '/mecanica/hom/observability/newrelic-license-key', !Ref AWS::NoValue]
+          GOMEMLIMIT: !If [EmailTelemetryHom, '96MiB', !Ref AWS::NoValue]
           Email__SmtpHost: !Ref SmtpHost
           Email__SmtpPort: !Ref SmtpPort
           Email__SenderName: !Ref SenderName

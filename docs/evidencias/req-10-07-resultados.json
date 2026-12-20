@@ -1,0 +1,461 @@
+{
+  "task": "REQ-10-07",
+  "owner": "Serverless",
+  "recorded_at": "2026-12-20T17:10:07.740279+00:00",
+  "scope": "Local; no real AWS/New Relic ingestion or deploy acceptance.",
+  "status": "Completed locally; email activation configured and authorized only for Hom; no deployment.",
+  "branch": "feature/req-10-sinais-falha-retentativa-compensacao",
+  "base_head": "e5261d8520f3fb6423c28ed9ea3cbd7d4d652fb2",
+  "runs": {
+    "contracttests.dll": {
+      "trx": "artifacts/req-10-07/accepted-full/felip_DESKTOP-MPSPDMS_2026-12-19_20_30_20_net10.0.trx",
+      "counters": {
+        "total": "10",
+        "executed": "10",
+        "passed": "10",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "sha256": "a0a5e7707d6b5ced4fd0d3cab5a864de8edab951a315b8c7ac6c62d7229395f1"
+    },
+    "applicationtests.dll": {
+      "trx": "artifacts/req-10-07/accepted-full/felip_DESKTOP-MPSPDMS_2026-12-19_20_30_20_net10.0[1].trx",
+      "counters": {
+        "total": "32",
+        "executed": "32",
+        "passed": "32",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "sha256": "55f9d64378df5d61f604a36494f50d2f8a836c460cf96dde5af697d4d2b78a7a"
+    },
+    "functiontests.dll": {
+      "trx": "artifacts/req-10-07/accepted-full/felip_DESKTOP-MPSPDMS_2026-12-19_20_30_21_net10.0.trx",
+      "counters": {
+        "total": "131",
+        "executed": "131",
+        "passed": "131",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "sha256": "ebbb1bdeed6cb5a9c700d11358b644a473862cab34f70f3df18bf3948abf31ed"
+    },
+    "emailfunctiontests.dll": {
+      "trx": "artifacts/req-10-07/accepted-full/felip_DESKTOP-MPSPDMS_2026-12-19_20_30_20_net10.0[2].trx",
+      "counters": {
+        "total": "113",
+        "executed": "113",
+        "passed": "113",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "sha256": "1cbae0f8be5e6d7eb84c58d958a25c057672c646af8caf3b9cfd8fcfa28adb57"
+    },
+    "infrastructuretests.dll": {
+      "trx": "artifacts/req-10-07/accepted-full/felip_DESKTOP-MPSPDMS_2026-12-19_20_30_21_net10.0[1].trx",
+      "counters": {
+        "total": "257",
+        "executed": "257",
+        "passed": "257",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "sha256": "7af92cf8078a82f02082631af7adef557f2ae93d0f267281f040a6432502fedc"
+    }
+  },
+  "coverage": {
+    "email-coverage.cobertura.xml": {
+      "lines-covered": "359",
+      "lines-valid": "378",
+      "line-rate": "0.9497354497354498"
+    }
+  },
+  "verified_sources_sha256": {
+    ".github/workflows/reusable-provision.yml": "6da5326b6806d96428965dd8a1ea9b08c19c2b7ee6c7ccbffe0d917ce83f1fdc",
+    ".github/workflows/serverless-ci.yml": "df08552d931dfbe3bd40a61fe78c8be7ac7840031137c7c1bb161a5d9ceaaa67",
+    "EmailFunction/EmailFunction.csproj": "608cfd2ce47bb2ebc440cb7e8bc14fab15c1046dd473c5bf8cd52e636eb25d41",
+    "EmailFunction/EventHandler.cs": "83697db1d39b81018380082793eb8cc6870fa3974e56e320a92e9c4b4e6193a4",
+    "EmailFunction/FunctionHandler.cs": "6fd32c2b05cbb1b196454aaab10d17996b259b8a930420a72917d5f117122055",
+    "EmailFunction/Observability/EmailTelemetry.cs": "1b7dd7abe7e0b9fd502f87f5481f6b90b87806328f123226ef11bde119992a5b",
+    "EmailFunction/Observability/OperationSignals.cs": "5e24b022a169578b7facc6010600bf68ae01d0a6d65eebe1a0ae742bf507eefc",
+    "EmailFunction/Observability/collector.yaml": "28613d9d9cae2f1d951eb6b06342d210e0df9b8deb4f0bb63d2fa46dafd6d0ae",
+    "EmailFunctionTests/EmailSignalExportTests.cs": "94ae813c3f61d2af067ee737744767faaf30817a680493e142e436268e2b659c",
+    "EmailFunctionTests/OperationalEmailSignalTests.cs": "9a5491ea07f939f981b767717041dc7df38b655823e214eb6caefc8bd5720011",
+    "EmailFunctionTests/OperationalEmailTransportTests.cs": "c63e71a20d03de16e585147019cc2a093f73618c188cc79351fb904f3f29c864",
+    "EmailFunctionTests/SignalRecording.cs": "0351722951e6e69a1d98bc762da9a9728678e8e056a46bddc4a87f504a1bfb53",
+    "scripts/serverless/test_email_telemetry.py": "3c65f01c05e60fd2417f83297cb99d9614d2c514792536958e24263e5cbf8bef",
+    "templates/email.yaml": "f1cd82e2be1ff88001c83d27a69499242422e9ffbee5b89f1cd146302d0a3b5e"
+  },
+  "captures": [
+    {
+      "scenario": "email-five-smtp-failures-dlq",
+      "metrics": [
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.technical_failures",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.technical_failures",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.technical_failures",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.technical_failures",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.technical_failures",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        }
+      ],
+      "spans": [
+        {
+          "trace_id": "f78def9281d4940d3c90b2b06a77059a",
+          "span_id": "f13680101f140c15",
+          "status": "Error",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none",
+            "attempt": 1,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "751d59d1-44f2-407a-a09c-d25e72a17a2b"
+          }
+        },
+        {
+          "trace_id": "3cdfec58fc4bf32acad35584ca10e10f",
+          "span_id": "2508266856752670",
+          "status": "Error",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none",
+            "attempt": 2,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "751d59d1-44f2-407a-a09c-d25e72a17a2b"
+          }
+        },
+        {
+          "trace_id": "a0b2707d6d226ac40e3df0ebc4625768",
+          "span_id": "260d348bdcfc7385",
+          "status": "Error",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none",
+            "attempt": 3,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "751d59d1-44f2-407a-a09c-d25e72a17a2b"
+          }
+        },
+        {
+          "trace_id": "0f0485b27f6756683f1c35aa4f46dde3",
+          "span_id": "ca332d27ac80a183",
+          "status": "Error",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none",
+            "attempt": 4,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "751d59d1-44f2-407a-a09c-d25e72a17a2b"
+          }
+        },
+        {
+          "trace_id": "5d5f084b5b8bede9e6d95200d9233592",
+          "span_id": "64b462ca0658876b",
+          "status": "Error",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none",
+            "attempt": 5,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "751d59d1-44f2-407a-a09c-d25e72a17a2b"
+          }
+        }
+      ],
+      "aggregated_metrics": [
+        {
+          "metric": "mecanica.operations.events",
+          "operation": "email.send",
+          "outcome": "retry_scheduled",
+          "operational_state": "none",
+          "value": 5
+        },
+        {
+          "metric": "mecanica.operations.technical_failures",
+          "operation": "email.send",
+          "outcome": "retry_scheduled",
+          "operational_state": "none",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "scenario": "email-smtp-recovered",
+      "metrics": [
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.technical_failures",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none"
+          }
+        },
+        {
+          "Name": "mecanica.operations.events",
+          "Value": 1,
+          "Tags": {
+            "operation": "email.send",
+            "outcome": "recovered",
+            "operational_state": "none"
+          }
+        }
+      ],
+      "spans": [
+        {
+          "trace_id": "0b615dde9bc9085cf5df3a89fd3c4fa9",
+          "span_id": "3f75160239ff7ed9",
+          "status": "Error",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "retry_scheduled",
+            "operational_state": "none",
+            "attempt": 1,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "6f292eed-dfd7-43c3-b7de-a61686bbd062"
+          }
+        },
+        {
+          "trace_id": "fc879703fa4cc5d29cab2a92c5d74ec2",
+          "span_id": "20089e8505bd54a7",
+          "status": "Ok",
+          "tags": {
+            "operation": "email.send",
+            "outcome": "recovered",
+            "operational_state": "none",
+            "attempt": 2,
+            "order_id": "21212121-2121-4121-8121-212121212121",
+            "message_id": "6f292eed-dfd7-43c3-b7de-a61686bbd062"
+          }
+        }
+      ],
+      "aggregated_metrics": [
+        {
+          "metric": "mecanica.operations.events",
+          "operation": "email.send",
+          "outcome": "recovered",
+          "operational_state": "none",
+          "value": 1
+        },
+        {
+          "metric": "mecanica.operations.events",
+          "operation": "email.send",
+          "outcome": "retry_scheduled",
+          "operational_state": "none",
+          "value": 1
+        },
+        {
+          "metric": "mecanica.operations.technical_failures",
+          "operation": "email.send",
+          "outcome": "retry_scheduled",
+          "operational_state": "none",
+          "value": 1
+        }
+      ]
+    }
+  ],
+  "logs": [
+    {
+      "message": "Processamento de e-mail operacional concluído.",
+      "lambdaRequestId": "email-request-id",
+      "sqs_message_id": "same-message",
+      "message_id": "6f292eed-dfd7-43c3-b7de-a61686bbd062",
+      "order_id": "21212121-2121-4121-8121-212121212121",
+      "message_type": "SendEmail",
+      "schema_version": 1,
+      "outcome": "retry",
+      "operation": "email.send",
+      "signal_outcome": "retry_scheduled",
+      "attempt": 1,
+      "trace_id": null,
+      "exceptionType": "IOException"
+    },
+    {
+      "message": "Processamento de e-mail operacional concluído.",
+      "lambdaRequestId": "email-request-id",
+      "sqs_message_id": "same-message",
+      "message_id": "6f292eed-dfd7-43c3-b7de-a61686bbd062",
+      "order_id": "21212121-2121-4121-8121-212121212121",
+      "message_type": "SendEmail",
+      "schema_version": 1,
+      "outcome": "captured",
+      "operation": "email.send",
+      "signal_outcome": "recovered",
+      "attempt": 2,
+      "trace_id": null,
+      "exceptionType": null
+    }
+  ],
+  "deployment_pending": [
+    "Real Hom deployment and New Relic ingestion acceptance remain separate tasks"
+  ],
+  "configuration_validation": {
+    "environment": "hom only",
+    "serverless_python_tests": 8,
+    "bootstrap_mock_plan_tests": 10,
+    "infrastructure_operation_tests": 74,
+    "sam_lint": [
+      "auth",
+      "email"
+    ],
+    "workflow_lint": "actionlint 1.7.12, local only",
+    "scope": "No deploy, no Terraform apply, no PR, no CI execution"
+  },
+  "limits": [
+    "No claim of exactly-once telemetry",
+    "No case identifiers or exemplars in metrics",
+    "Consumer W3C parent/link instrumentation remains REQ-10-04",
+    "Dashboards and alerts remain REQ-10-09/10",
+    "Native SQS/DLQ collection remains REQ-10-08"
+  ]
+}

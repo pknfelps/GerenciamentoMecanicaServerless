@@ -133,10 +133,10 @@ jobs:
             echo "ZIP_VERSION=$zip_version"
           } >> "$GITHUB_ENV"
       - name: Check Collector layer access
-        if: ${{ inputs.component == 'auth' }}
+        if: ${{ inputs.component == 'auth' || inputs.environment == 'hom' }}
         run: |
           set -euo pipefail
-          layer_arn="$(jq -er '.Resources[env.FUNCTION_RESOURCE].Properties.Layers[0] | select(type == "string")' \
+          layer_arn="$(jq -er '.Resources[env.FUNCTION_RESOURCE].Properties.Layers | (if type == "array" then .[0] else .["Fn::If"][1][0] end) | select(type == "string")' \
             "artifacts/deploy/sam-$TARGET_ENVIRONMENT.json")"
           aws lambda get-layer-version-by-arn --arn "$layer_arn" \
             --query '{Arn:LayerVersionArn,Architectures:CompatibleArchitectures,CodeSize:Content.CodeSize}' --output json

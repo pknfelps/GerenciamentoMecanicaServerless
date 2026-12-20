@@ -161,3 +161,8 @@ sam local start-lambda --template-file artifacts/sam-email/template.yaml --host 
 ~~~
 
 O listener acessível ao container é exclusivo do ensaio local; limitar a porta 3001 ao computador/rede de desenvolvimento. A API no Docker Desktop usa Email__InvocationEndpoint=http://host.docker.internal:3001 e Email__FunctionName=EmailFunction. Encerrar o SAM com Ctrl+C. Credenciais fictícias não devem ser persistidas no perfil AWS; na inicialização real auth continua exigindo configuração AWS, sem alternativa de banco/JWT local. Os testes do handler usam bootstrap injetado.
+
+
+### Sinais de falha, retentativa e compensação
+
+A REQ-10-07 acrescenta resultados operacionais com dimensões fechadas e correlação em logs/traces. Consulte o [contrato dos sinais](EmailFunction/Observability/README.md) e as [evidências locais](docs/evidencias/req-10-07.md). O Collector de e-mail está configurado somente para Hom, conforme autorização do usuário; Prd permanece sem a nova ativação e permissões. Ingestão real continua dependente da próxima subida de Hom, sem deploy nesta tarefa.

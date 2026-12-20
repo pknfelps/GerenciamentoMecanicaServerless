@@ -6,6 +6,8 @@ using GerenciamentoMecanica.Serverless.EmailFunction.Smtp;
 using MailKit;
 using MailKit.Net.Smtp;
 using System.Diagnostics;
+using GerenciamentoMecanica.Observability;
+using GerenciamentoMecanica.Serverless.EmailFunction.Observability;
 using System.Net.Sockets;
 using System.Text.Json;
 
@@ -16,6 +18,7 @@ public sealed class FunctionHandler
     private static readonly TimeSpan MaximumBudget = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ResponseReserve = TimeSpan.FromSeconds(1);
     private readonly Lazy<ISmtpEmailSender> sender;
+    internal bool FlushOnCompletion { get; init; } = true;
 
     public FunctionHandler() : this(() => new SmtpEmailSender(SmtpSettings.Load()))
     {
@@ -60,6 +63,9 @@ public sealed class FunctionHandler
             response = EmailResponse.Failure(failure);
         }
 
+        OperationSignals.Record("email.send", response.Outcome == "captured" ? "succeeded" :
+            response.Error == "invalid-request" ? "business_rejected" : "technical_failure", logger: EmailTelemetry.Default.Value?.Logger);
+        if (FlushOnCompletion) EmailTelemetry.Default.Value?.Flush(context);
         context.Logger.LogLine(JsonSerializer.Serialize(new
         {
             message = "Processamento de envio de e-mail concluído.",

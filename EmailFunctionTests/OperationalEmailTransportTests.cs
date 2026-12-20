@@ -1,3 +1,5 @@
+using GerenciamentoMecanica.Observability;
+using GerenciamentoMecanica.SignalTesting;
 using Amazon.Runtime;
 using Amazon.Runtime.CredentialManagement;
 using Amazon.SQS;
@@ -36,6 +38,7 @@ public sealed partial class SmtpEmailSenderTests
     [Test]
     public async Task PersistentSmtpFailureLeavesFiveReceiptsUnacknowledgedAndReachesOperationalDlq()
     {
+        using var signals = new SignalRecording();
         await using var queue = await LocalEmailQueue.OpenAsync();
         var body = OperationalEmailHandlerTests.Record("producer")["body"]!.GetValue<string>();
         await queue.Client.SendMessageAsync(queue.Url, body);
@@ -56,6 +59,10 @@ public sealed partial class SmtpEmailSenderTests
         using var original = JsonDocument.Parse(body); using var redriven = JsonDocument.Parse(dead!.Body);
         Assert.That(redriven.RootElement.GetProperty("message_id").GetGuid(), Is.EqualTo(original.RootElement.GetProperty("message_id").GetGuid()));
         await queue.Client.DeleteMessageAsync(queue.Dlq, dead.ReceiptHandle);
+        Assert.That(signals.Count(OperationSignals.TechnicalFailures, "email.send"), Is.EqualTo(5));
+        Assert.That(signals.Count(OperationSignals.TerminalFailures, "email.send"), Is.Zero);
+        Assert.That(signals.Spans.Select(x => x.GetTagItem("attempt")), Is.EqualTo(new[] { 1, 2, 3, 4, 5 }));
+        signals.Evidence("email-five-smtp-failures-dlq");
         using var mailbox = await WaitForMessages(0);
         Assert.That(mailbox.RootElement.GetProperty("rowCount").GetInt32(), Is.Zero);
     }
@@ -64,7 +71,8 @@ public sealed partial class SmtpEmailSenderTests
     {
         ["messageId"] = message.MessageId,
         ["eventSource"] = "aws:sqs",
-        ["body"] = message.Body
+        ["body"] = message.Body,
+        ["attributes"] = new JsonObject(message.Attributes.ToDictionary(x => x.Key, x => (JsonNode?)JsonValue.Create(x.Value)))
     });
 
     private sealed class LocalEmailQueue(AmazonSQSClient client, X509Certificate2 root, string url, string dlq, string visibility) : IAsyncDisposable
