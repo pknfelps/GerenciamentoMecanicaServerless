@@ -1,35 +1,40 @@
 # Funções serverless da oficina
 
-AuthFunction .NET 10 autentica Admin e Mechanic por senha, administra suas contas e autentica clientes por documento e código de uso único. A função mantém os dados de identidade em mecanica_identity. A API da oficina sincroniza o cadastro de acesso do cliente por Invoke privado. EmailFunction concentra SMTP/MIME e captura no SMTP4dev, sem relay externo.
+AuthFunction .NET 10 autentica Admin e Mechanic por senha, administra suas contas e autentica clientes por documento e código de uso único. A função mantém os dados de identidade em mecanica_identity. Atendimento sincroniza o cadastro de acesso do cliente por Invoke privado; a integração da API legada também permanece declarada. EmailFunction concentra SMTP/MIME e captura no SMTP4dev, sem relay externo.
 
 ## Estrutura e arquitetura
 
-~~~mermaid
+```mermaid
 flowchart LR
-    GW["Gateway"] -->|versao numerica| AUTH
-    API["API da oficina"] -->|IAM / alias live| EMAIL
-    API -->|"Sincronizar acesso por IAM - alias live"| AUTH
-    subgraph FUNCTIONS["Repositorio Serverless: duas stacks SAM"]
-        AUTH["AuthFunction: login, contas internas e códigos"]
-        EMAIL["EmailFunction: MIME e SMTP"]
-        EXT["Extensao Collector"]
-        AUTH -->|IAM / alias live| EMAIL
-        AUTH -->|OTLP em loopback| EXT
-    end
-    CONFIG["SSM e Secrets Manager"] -.->|inicializacao| AUTH
-    AUTH -->|identidade e autenticação / TLS| DB[("mecanica_identity no RDS")]
-    EMAIL -->|NLB interno / TCP 2525| SMTP["SMTP4dev privado no EKS"]
-    EXT -->|OTLP HTTPS| NR["New Relic"]
-    EMAIL -->|JSON tecnico| LOG["CloudWatch Logs"]
-~~~
+    GW["REST API Gateway — Infraestrutura"] -->|Versão numérica| AUTH["AuthFunction — stack auth"]
+    GW -->|"Bearer / alias live"| AZ["Authorizer — stack auth, role própria"]
+    A["Atendimento"] -->|"Sincronização / Invoke IAM live"| AUTH
+    AUTH -->|"Login por código / Invoke IAM live"| EMAIL["EmailFunction — stack email"]
+    OS["OS / outbox"] -->|SendEmail| Q["SQS operacional + DLQ — stack email"]
+    Q -->|Event source mapping| EMAIL
+    AUTH -->|"TLS 5432 / mecanica_auth"| DB[("mecanica_identity — RDS de BancoDados")]
+    EMAIL -->|"NLB 2525 / NodePort 30025"| SMTP["SMTP4dev — base Infraestrutura"]
+    AUTH --> EXT["Extensão Collector"]
+    EXT -->|OTLP HTTPS| NR["New Relic — configuração persistente"]
+    EMAIL --> LOG["CloudWatch Logs"]
+    BOOT["Bootstrap: roles Lambda e metadados de credenciais"] -.-> AUTH
+    BOOT -.-> AZ
+    BOOT -.-> EMAIL
+```
+
+[Topologia e propriedade dos recursos da Fase 4](https://github.com/pknfelps/GerenciamentoMecanicaInfraestrutura/blob/c46a44eff6b198a08edb62f0ee91141c5872dcda/docs/arquitetura/topologia.md).
+
+Este repositório opera duas stacks SAM. A stack Auth contém AuthFunction e Lambda Authorizer, com roles distintas; a stack Email contém a função, entrada SQS, DLQ e vínculo de consumo operacional. Infraestrutura mantém as roles runtime persistentes no bootstrap, os SGs reservados e a base/NLB/SMTP; SAM mantém os egress das funções. Auth e Email têm conectividade VPC; o Authorizer não possui `VpcConfig`.
+
+Identidade pertence funcionalmente a Serverless, mas o SQL `InitIdentity.sql` ainda está em BancoDados e é aplicado pelo Job administrativo desse proprietário. Não há SQL de schema versionado aqui na revisão documentada. Email recebe códigos por Invoke privado de Auth e e-mails operacionais de OS por SQS; são caminhos distintos. O Compositor não executa dentro destas funções.
 
 | Projeto | Responsabilidade |
 |---|---|
 | Domain | Identidade, status e elegibilidade; sem AWS/banco |
 | Application | Caso de uso e interfaces de consulta/emissão |
 | Infrastructure | Configuração AWS, PostgreSQL, documentos/JWT e métricas de acessos |
-| AuthFunction | Handler REST proxy, bootstrap/runtime reutilizável e composição OTel |
-| EmailFunction | Contrato Invoke privado e transporte SMTP centralizado; sem banco/JWT |
+| AuthFunction | Handlers REST proxy e Authorizer, bootstrap/runtime reutilizável e composição OTel da autenticação |
+| EmailFunction | Contratos Invoke/SQS e transporte SMTP centralizado; sem banco/JWT |
 | EmailFunctionTests | Contrato, configuração, handler e captura SMTP4dev descartável |
 | ApplicationTests/ContractTests/InfrastructureTests/AuthFunctionTests | Regras, pacote, configuração/adaptadores/PostgreSQL e contrato do handler |
 
@@ -115,7 +120,7 @@ No Deploy, deixe `artifact_commit` vazio para publicar e implantar o SHA da exec
 
 Em ambiente vazio, conclua base/SMTP4dev e database-provision antes de executar Deploy com `component=all`. A implantação isolada de Auth exige Email já disponível. Antes de implantar a API, confirme as duas funções e a correspondência entre `auth/v2/api-sync-version` e a versão numérica do alias `live`.
 
-Em Destroy, `all` remove Auth antes de Email. As checagens de Gateway, API e rede continuam sendo feitas por componente. Deploy e Destroy compartilham uma fila por ambiente. Os Environments GitHub, as permissões OIDC e as aprovações existentes se aplicam a cada operação. Use develop/hom ou main/prd. CI preserva os checks obrigatórios `configuration` e `dotnet`. Role CI somente leitura do pacote. Os Environments fornecem `AWS_ROLE_ARN` para Auth e `AWS_EMAIL_ROLE_ARN` para Email.
+Em Destroy, `all` remove Auth/Authorizer antes de Email. Auth exige Gateway/VPC Link ausentes. Email exige também os cinco workloads, a API legada e Auth/Authorizer removidos; caso ainda existam, a operação registra o bloqueio e pode ser retomada com `component=email` depois da remoção. A conferência tem identidade própria de leitura e não amplia a edição das roles dos componentes. Deploy e Destroy compartilham uma fila por ambiente. Os Environments GitHub, as permissões OIDC e as aprovações existentes se aplicam a cada operação. Use develop/hom ou main/prd. CI preserva os checks obrigatórios `configuration` e `dotnet`. Role CI somente leitura do pacote. Os Environments fornecem `AWS_ROLE_ARN` para Auth e `AWS_EMAIL_ROLE_ARN` para Email.
 
 Auth usa o SG da base e uma role persistente do bootstrap. O Gateway invoca as rotas de identidade pelo alias `live` da AuthFunction. O catálogo `auth/v2/invocation-arn` e o output SAM `InvocationArn` apontam para esse alias; `function-version` e `api-sync-version=1:<versão>` conservam a versão numérica para rastreabilidade e sincronização privada.
 
@@ -125,7 +130,9 @@ A stack auth também publica a Lambda Authorizer `mecanica-{ambiente}-jwt-author
 
 ZIP usa chave nativa sam/auth/ambiente/commit e bucket versionado. Template imutável fixa **Bucket/Key/Version** antes do checksum. Republicação idêntica conserva VersionId original após comparar ZIP/template; divergência ou template antigo sem Version exige commit novo. Provision confere a versão exata e SAM usa Code.S3ObjectVersion. A chave é gravável, mas nova versão corrente não altera a seleção publicada.
 
-No SAM CLI 1.167.0, CodeUri objeto preserva ZIP no sam delete; stack/templates operacionais são removidos. Contratos, artefatos de outras revisões, bucket, IAM e SG da base persistem. O descarte de Auth exige Gateway e VPC Link ausentes. O de Email exige API e Auth ausentes. Cada etapa confirma a liberação de ENIs e egress. A ordem é Gateway → API e Auth → banco e Email → base e SMTP4dev.
+No SAM CLI 1.167.0, CodeUri objeto preserva ZIP no sam delete; stack/templates operacionais são removidos. Antes da exclusão, o template processado da própria stack é conferido: recursos compartilhados/desconhecidos, parâmetros de outro proprietário e código sem S3 ObjectVersion válido bloqueiam. Contratos, artefatos, bucket, IAM e SG da base persistem. Cada etapa confirma funções e rede removidas; Email confirma também a fila operacional e a DLQ, pertencentes à mesma stack. Uma stack já ausente permite repetir a conferência de rede, mas erros de acesso não são tratados como ausência. A ordem é Gateway/VPC Link → workloads e Auth/Authorizer → Email e sua fila → filas/bancos → base e SMTP4dev.
+
+Os chamadores fixam a revisão de Infraestrutura com as verificações. Publique-a e aplique bootstrap/base atualizados antes da próxima rodada. Relatórios JSON e resumos identificam o recurso que bloqueia o avanço; para confirmar uma remoção já efetuada, existe `verify-removal` em Infraestrutura. [Contrato de descarte](https://github.com/pknfelps/GerenciamentoMecanicaInfraestrutura/blob/develop/operations/environment-removal.md).
 
 [Contratos SSM](https://github.com/pknfelps/GerenciamentoMecanicaSistema/blob/develop/docs/arquitetura/CONTRATOS_ENTRE_REPOSITORIOS.md) · [GitHub Actions](https://github.com/pknfelps/GerenciamentoMecanicaServerless/actions).
 
