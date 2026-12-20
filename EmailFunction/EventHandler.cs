@@ -4,6 +4,8 @@ using GerenciamentoMecanica.Serverless.EmailFunction.Configuration;
 using GerenciamentoMecanica.Serverless.EmailFunction.Contracts;
 using GerenciamentoMecanica.Serverless.EmailFunction.Smtp;
 using System.Text.Json;
+using GerenciamentoMecanica.Observability;
+using GerenciamentoMecanica.Serverless.EmailFunction.Observability;
 using System.Text.Json.Serialization;
 
 namespace GerenciamentoMecanica.Serverless.EmailFunction;
@@ -20,11 +22,18 @@ public sealed class EventHandler
     public EventHandler(Func<ISmtpEmailSender> senderFactory)
     {
         sender = new Lazy<ISmtpEmailSender>(senderFactory);
-        invocation = new FunctionHandler(() => sender.Value);
+        invocation = new FunctionHandler(() => sender.Value) { FlushOnCompletion = false };
     }
 
     [LambdaSerializer(typeof(DefaultLambdaJsonSerializer))]
     public async Task<object> HandleAsync(Stream input, ILambdaContext context)
+    {
+        var telemetry = EmailTelemetry.Default.Value;
+        try { return await HandleCoreAsync(input, context); }
+        finally { telemetry?.Flush(context); }
+    }
+
+    private async Task<object> HandleCoreAsync(Stream input, ILambdaContext context)
     {
         using var budget = new CancellationTokenSource();
         var remaining = context.RemainingTime - TimeSpan.FromSeconds(1);
@@ -91,6 +100,12 @@ public sealed class EventHandler
                 failures.Add(new(receipt));
                 failure = error;
             }
+            var attempt = record.TryGetProperty("attributes", out var attributes) && attributes.ValueKind == JsonValueKind.Object &&
+                attributes.TryGetProperty("ApproximateReceiveCount", out var count) && count.ValueKind == JsonValueKind.String &&
+                int.TryParse(count.GetString(), out var receives) && receives > 0 ? receives : 1;
+            var signalOutcome = failure is null ? attempt > 1 ? "recovered" : "succeeded" : "retry_scheduled";
+            OperationSignals.Record("email.send", signalOutcome, attempt: attempt,
+                orderId: message?.Envelope.OrderId, messageId: message?.Envelope.MessageId, logger: EmailTelemetry.Default.Value?.Logger);
             context.Logger.LogLine(JsonSerializer.Serialize(new
             {
                 message = "Processamento de e-mail operacional concluído.",
@@ -101,6 +116,8 @@ public sealed class EventHandler
                 message_type = message?.Envelope.MessageType ?? (failure as UnsupportedSqsSchemaVersionException)?.MessageType,
                 schema_version = message?.Envelope.SchemaVersion ?? (failure as UnsupportedSqsSchemaVersionException)?.SchemaVersion,
                 outcome = failure is null ? "captured" : "retry",
+                operation = "email.send", signal_outcome = signalOutcome, attempt,
+                trace_id = System.Diagnostics.Activity.Current?.TraceId.ToString(),
                 exceptionType = failure?.GetType().Name
             }));
         }

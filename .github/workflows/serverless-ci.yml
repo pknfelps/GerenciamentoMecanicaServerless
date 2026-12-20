@@ -125,6 +125,12 @@ jobs:
       - name: Validate Email SAM template
         if: ${{ !cancelled() && steps.sam.outcome == 'success' }}
         run: sam validate --lint --template-file templates/email.yaml --region "$AWS_REGION"
+      - name: Check email telemetry environment isolation
+        if: ${{ !cancelled() && steps.sam.outcome == 'success' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/email-config-tests"
+          "$RUNNER_TEMP/email-config-tests/bin/python" -m pip install PyYAML==6.0.3
+          "$RUNNER_TEMP/email-config-tests/bin/python" -m unittest discover -s scripts/serverless -p 'test_*.py' -v
       - name: Validate workflows
         if: ${{ !cancelled() && steps.sam.outcome == 'success' }}
         env:
