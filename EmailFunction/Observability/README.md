@@ -66,4 +66,12 @@ AND outcome IN ('recovered', 'compensated', 'compensation_requested')
 FACET service.name, operation, outcome TIMESERIES
 ```
 
-Para investigar um caso, filtrar logs/spans por `order_id`/`message_id` e cruzar com `operation`, `outcome`, `operational_state` e `attempt`. O recebimento W3C e os links de processamento de mensagens continuam na REQ-10-04. O receptor OTLP local comprova a emissão; não comprova ingestão New Relic, limiares de alerta ou aceites da próxima subida de Hom.
+Para investigar um caso, filtrar logs/spans por `order_id`/`message_id` e cruzar com `operation`, `outcome`, `operational_state` e `attempt`. O recebimento W3C e os links de processamento de mensagens estão descritos na seção da REQ-10-04 abaixo. O receptor OTLP local comprova a emissão; não comprova ingestão New Relic, limiares de alerta ou aceites da próxima subida de Hom.
+
+## Correlação por mensagem — REQ-10-04
+
+EmailFunction lê traceparent dos messageAttributes de cada registro SQS. Cada mensagem tem um span Consumer próprio em Mecanica.Inbox, com nome sqs process. O contexto W3C válido é ligado por ActivityLink, preservando a Activity de execução da Lambda como pai quando disponível. Sem uma Activity de execução, o span inicia um trace novo com link à publicação. Contexto ausente ou inválido inicia um trace novo e mantém um link à execução da Lambda quando disponível.
+
+Os spans preservam somente os identificadores técnicos messaging.message.id, message_id, order_id e o resultado de processamento. A sanitização remove baggage, tracestate, atributos de links e dados livres da mensagem. Os logs operacionais incluem trace_id e span_id da mensagem. O retorno parcial do lote e a decisão de retentativa continuam associados ao receipt original.
+
+Os testes locais exercitam mensagens de traces distintos no mesmo lote, contexto ausente/inválido, resposta parcial, exportação OTLP sanitizada e a sequência real SQS local → handler → SMTP4dev → confirmação. A ingestão no New Relic e o vínculo com a execução Lambda real serão conferidos no próximo Hom provisionado.

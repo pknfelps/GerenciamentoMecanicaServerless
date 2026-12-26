@@ -166,3 +166,7 @@ O listener acessível ao container é exclusivo do ensaio local; limitar a porta
 ### Sinais de falha, retentativa e compensação
 
 A REQ-10-07 acrescenta resultados operacionais com dimensões fechadas e correlação em logs/traces. Consulte o [contrato dos sinais](EmailFunction/Observability/README.md) e as [evidências locais](docs/evidencias/req-10-07.md). O Collector de e-mail está configurado somente para Hom, conforme autorização do usuário; Prd permanece sem a nova ativação e permissões. Ingestão real continua dependente da próxima subida de Hom, sem deploy nesta tarefa.
+
+### Correlação dos e-mails operacionais — REQ-10-04
+
+O consumo SQS gera um span por mensagem e links W3C para a publicação, preservando o contexto de execução da Lambda quando disponível. Mensagens sem contexto válido iniciam traces novos. ACK parcial, retentativas e o transporte SMTP seguem o resultado de cada registro. A [documentação de observabilidade do e-mail](EmailFunction/Observability/README.md) descreve os identificadores sanitizados, as regressões locais e o aceite pendente de Hom.

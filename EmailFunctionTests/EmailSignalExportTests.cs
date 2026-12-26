@@ -28,6 +28,29 @@ public sealed class EmailSignalExportTests
         }
         Assert.That(receiver.Requests.All(x => x.ApiKey is null), Is.True);
     }
+
+    [Test]
+    public async Task MessageProcessingReachesTheExporterWithSanitizedIdentifiers()
+    {
+        await using var receiver = new HttpEndpoint();
+        var values = new Dictionary<string, string> { ["Telemetry__Enabled"] = "true", ["OTEL_EXPORTER_OTLP_ENDPOINT"] = receiver.Url, ["Runtime__Environment"] = "hom" };
+        using var telemetry = EmailTelemetry.Create(name => values.GetValueOrDefault(name))!;
+        var message = Guid.NewGuid();
+        var order = Guid.NewGuid();
+        using (var activity = InboxTelemetry.Start("00-11111111111111111111111111111111-2222222222222222-01", Guid.NewGuid().ToString(), linkParent: true))
+        {
+            Assert.That(activity, Is.Not.Null);
+            InboxTelemetry.Identify(message, order);
+            activity!.SetTag("email", "PRIVATE_DO_NOT_EXPORT");
+            activity.AddBaggage("private", "PRIVATE_DO_NOT_EXPORT");
+            InboxTelemetry.Finish(activity, "acknowledged");
+        }
+        telemetry.Flush(EmailTestData.Context());
+        var body = string.Join("", receiver.Requests.Where(item => item.Path == "/v1/traces").Select(item => Encoding.UTF8.GetString(item.Body)));
+        Assert.That(body, Does.Contain("sqs process").And.Contain(message.ToString()).And.Contain(order.ToString()));
+        Assert.That(body, Does.Not.Contain("PRIVATE_DO_NOT_EXPORT"));
+    }
+
     private sealed record ReceivedSignal(string Path, byte[] Body, string? Traceparent, string? Tracestate, string? Baggage, string? ApiKey);
     private sealed class HttpEndpoint : IAsyncDisposable
     {
