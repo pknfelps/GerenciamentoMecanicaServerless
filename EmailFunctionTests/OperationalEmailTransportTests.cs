@@ -67,11 +67,58 @@ public sealed partial class SmtpEmailSenderTests
         Assert.That(mailbox.RootElement.GetProperty("rowCount").GetInt32(), Is.Zero);
     }
 
+
+    [Test]
+    public async Task OperationalQueuePreservesW3cThroughRealSqsAndSmtp()
+    {
+        var spans = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == InboxTelemetry.SourceName,
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = spans.Add
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        await using var queue = await LocalEmailQueue.OpenAsync();
+        var body = OperationalEmailHandlerTests.Record("producer")["body"]!.GetValue<string>();
+        System.Diagnostics.ActivityContext published;
+        using (var producer = new System.Diagnostics.Activity("local publish").Start())
+        {
+            published = producer.Context;
+            await queue.Client.SendMessageAsync(new SendMessageRequest
+            {
+                QueueUrl = queue.Url, MessageBody = body,
+                MessageAttributes = new() { ["traceparent"] = new() { DataType = "String", StringValue = producer.Id } }
+            });
+        }
+        var received = await queue.Receive(queue.Url);
+        Assert.That(received, Is.Not.Null);
+        Assert.That(received!.MessageAttributes["traceparent"].StringValue, Does.Contain(published.TraceId.ToString()));
+        using var invocation = new System.Diagnostics.Activity("local lambda").Start();
+        using var input = QueueInput(received);
+        var handler = new EmailEventHandler(() => new SmtpEmailSender(EmailTestData.Settings(container.Hostname, container.GetMappedPublicPort(2525))));
+        var response = (EmailBatchResponse)await handler.HandleAsync(input, EmailTestData.Context());
+        Assert.That(response.Failures, Is.Empty);
+        var span = spans.Single();
+        Assert.That(span.TraceId, Is.EqualTo(invocation.TraceId));
+        Assert.That(span.ParentSpanId, Is.EqualTo(invocation.SpanId));
+        Assert.That(span.Links.Single().Context.TraceId, Is.EqualTo(published.TraceId));
+        Assert.That(span.Links.Single().Context.SpanId, Is.EqualTo(published.SpanId));
+        Assert.That(span.GetTagItem("messaging.message.id"), Is.EqualTo(received.MessageId));
+        await queue.Client.DeleteMessageAsync(queue.Url, received.ReceiptHandle);
+        Assert.That(await queue.Receive(queue.Url), Is.Null);
+        using var captured = await WaitForMessages(1);
+        Assert.That(captured.RootElement.GetProperty("rowCount").GetInt32(), Is.EqualTo(1));
+    }
+
     private static MemoryStream QueueInput(Message message) => OperationalEmailHandlerTests.Batch(new JsonObject
     {
         ["messageId"] = message.MessageId,
         ["eventSource"] = "aws:sqs",
         ["body"] = message.Body,
+        ["messageAttributes"] = new JsonObject((message.MessageAttributes ?? []).ToDictionary(
+            item => item.Key, item => (JsonNode?)new JsonObject { ["dataType"] = item.Value.DataType, ["stringValue"] = item.Value.StringValue })),
         ["attributes"] = new JsonObject(message.Attributes.ToDictionary(x => x.Key, x => (JsonNode?)JsonValue.Create(x.Value)))
     });
 
@@ -108,7 +155,8 @@ public sealed partial class SmtpEmailSenderTests
             WaitTimeSeconds = 1,
             VisibilityTimeout = 0,
             MaxNumberOfMessages = 1,
-            MessageSystemAttributeNames = ["ApproximateReceiveCount"]
+            MessageSystemAttributeNames = ["ApproximateReceiveCount"],
+            MessageAttributeNames = ["traceparent"]
         })).Messages?.SingleOrDefault();
         public async ValueTask DisposeAsync()
         {
