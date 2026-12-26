@@ -117,40 +117,42 @@ jobs:
         if: steps.boundary.outputs.stack_present == 'true'
         run: |
           set -euo pipefail
-          sam delete \
+          if sam delete \
             --config-env "$TARGET_ENVIRONMENT" \
             --config-file "$GITHUB_WORKSPACE/samconfig.$COMPONENT.toml" \
             --stack-name "$STACK_NAME" \
             --region "$AWS_REGION" \
-            --no-prompts
+            --no-prompts; then
+            echo 'Exclusao SAM concluida.'
+          else
+            test "$COMPONENT" = email
+            python3 -B .removal-tools/operations/sam_removal.py recover-email \
+              --environment "$TARGET_ENVIRONMENT" --report "$RUNNER_TEMP/sam-recovery.json"
+            mapfile -t absent_resources < <(jq -er '.retainResources[]' "$RUNNER_TEMP/sam-recovery.json")
+            test "${#absent_resources[@]}" -eq 1
+            test "${absent_resources[0]}" = EmailFunctionOperationalEmail
+            stack_id="$(jq -er .stackId "$RUNNER_TEMP/sam-recovery.json")"
+            aws cloudformation delete-stack --stack-name "$stack_id" \
+              --deletion-mode STANDARD --retain-resources "${absent_resources[@]}"
+            aws cloudformation wait stack-delete-complete --stack-name "$stack_id"
+          fi
           echo "Recursos SAM removidos: $STACK_NAME; falta confirmar liberacao da rede. IAM persistente, bucket e contratos preservados." >> "$GITHUB_STEP_SUMMARY"
       - name: Check component network removal
         run: |
           set -euo pipefail
 
-          groups="$(aws ec2 describe-security-groups \
-            --filters "Name=group-name,Values=mecanica-$TARGET_ENVIRONMENT-$COMPONENT" \
-            --query 'SecurityGroups[].{Id:GroupId,Egress:IpPermissionsEgress}' --output json)"
-          if ! jq -e 'type == "array" and all(.[]; (.Id | type == "string") and (.Egress | type == "array" and length == 0))' \
-            <<< "$groups" > /dev/null; then
-            echo "::error::$TARGET_ENVIRONMENT: regras de saida do componente remanescentes ou resposta invalida. Repita serverless-destroy com component=$COMPONENT."
-            exit 1
-          fi
-          group_ids="$(jq -r '.[].Id' <<< "$groups")"
-          for group in $group_ids; do
-            interfaces="$(aws ec2 describe-network-interfaces --filters "Name=group-id,Values=$group" \
-              --query 'NetworkInterfaces[].NetworkInterfaceId' --output json)"
-            if ! jq -e 'type == "array" and length == 0' <<< "$interfaces" > /dev/null; then
-              echo "::error::$TARGET_ENVIRONMENT: ENIs do componente no SG $group pendentes ou resposta invalida. Aguarde a liberacao e repita serverless-destroy com component=$COMPONENT."
-              exit 1
-            fi
-          done
+          python3 -B .removal-tools/operations/sam_removal.py wait-network \
+            --environment "$TARGET_ENVIRONMENT" --owner "$COMPONENT" \
+            --report "$RUNNER_TEMP/sam-network.json"
 
           echo "Descarte $COMPONENT confirmado em $TARGET_ENVIRONMENT: sem ENIs ou regras de saida remanescentes." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: sam-boundary-${{ inputs.component }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/sam-boundary.json
+          path: |
+            ${{ runner.temp }}/sam-boundary.json
+            ${{ runner.temp }}/sam-recovery.json
+            ${{ runner.temp }}/sam-network.json
           if-no-files-found: ignore
           retention-days: 7

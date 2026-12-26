@@ -38,14 +38,14 @@ jobs:
   check-auth:
     needs: select
     if: contains(fromJSON('["auth","all"]'), inputs.component)
-    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@948c2929f22a27babf06689a540985129a3d9742
     permissions:
       contents: read
       id-token: write
     with:
       environment: ${{ inputs.environment }}
       stage: gateway-removed
-      infrastructure_revision: 599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+      infrastructure_revision: 948c2929f22a27babf06689a540985129a3d9742
       check_id: auth-before-delete
 
   destroy-auth:
@@ -58,18 +58,18 @@ jobs:
     with:
       component: auth
       environment: ${{ inputs.environment }}
-      infrastructure_revision: 599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+      infrastructure_revision: 948c2929f22a27babf06689a540985129a3d9742
 
   confirm-auth:
     needs: destroy-auth
-    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@948c2929f22a27babf06689a540985129a3d9742
     permissions:
       contents: read
       id-token: write
     with:
       environment: ${{ inputs.environment }}
       stage: auth-removed
-      infrastructure_revision: 599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+      infrastructure_revision: 948c2929f22a27babf06689a540985129a3d9742
       check_id: auth-after-delete
 
   check-email:
@@ -78,14 +78,14 @@ jobs:
       !cancelled() && needs.select.result == 'success' &&
       (inputs.component == 'email' ||
        (inputs.component == 'all' && needs.confirm-auth.result == 'success'))
-    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@948c2929f22a27babf06689a540985129a3d9742
     permissions:
       contents: read
       id-token: write
     with:
       environment: ${{ inputs.environment }}
       stage: email-prereqs
-      infrastructure_revision: 599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+      infrastructure_revision: 948c2929f22a27babf06689a540985129a3d9742
       check_id: email-before-delete
 
   destroy-email:
@@ -99,16 +99,16 @@ jobs:
     with:
       component: email
       environment: ${{ inputs.environment }}
-      infrastructure_revision: 599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+      infrastructure_revision: 948c2929f22a27babf06689a540985129a3d9742
 
   confirm-email:
     needs: destroy-email
-    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+    uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@948c2929f22a27babf06689a540985129a3d9742
     permissions:
       contents: read
       id-token: write
     with:
       environment: ${{ inputs.environment }}
       stage: email-removed
-      infrastructure_revision: 599d6d626149bf8bd2bc4aedfe9b3da4655fd24e
+      infrastructure_revision: 948c2929f22a27babf06689a540985129a3d9742
       check_id: email-after-delete
