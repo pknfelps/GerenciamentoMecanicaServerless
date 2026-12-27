@@ -72,6 +72,16 @@ public sealed class EventHandler
         return await invocation.HandleAsync(payload, context);
     }
 
+    private static string? ReadTraceParent(JsonElement record)
+    {
+        if (record.TryGetProperty("messageAttributes", out var attributes) && attributes.ValueKind == JsonValueKind.Object &&
+            attributes.TryGetProperty("traceparent", out var attribute) && attribute.ValueKind == JsonValueKind.Object &&
+            attribute.TryGetProperty("dataType", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "String" &&
+            attribute.TryGetProperty("stringValue", out var value) && value.ValueKind == JsonValueKind.String)
+            return value.GetString();
+        return null;
+    }
+
     private async Task<EmailBatchResponse> ProcessBatchAsync(JsonElement records, ILambdaContext context,
         CancellationToken cancellationToken)
     {
@@ -86,6 +96,8 @@ public sealed class EventHandler
                 !record.TryGetProperty("eventSource", out var source) || source.GetString() != "aws:sqs")
                 throw new JsonException("Metadados SQS inválidos.");
 
+            var traceParent = ReadTraceParent(record);
+            using var activity = InboxTelemetry.Start(traceParent, receipt, linkParent: true);
             OperationalEmailSqsMessage? message = null;
             Exception? failure = null;
             try
@@ -93,6 +105,7 @@ public sealed class EventHandler
                 cancellationToken.ThrowIfCancellationRequested();
                 message = OperationalEmailSqsMessage.Read(record.GetProperty("body").GetString()
                     ?? throw new JsonException("Corpo SQS ausente."));
+                InboxTelemetry.Identify(message.Envelope.MessageId, message.Envelope.OrderId);
                 await sender.Value.SendAsync(message.Email, cancellationToken).WaitAsync(cancellationToken);
             }
             catch (Exception error)
@@ -100,6 +113,7 @@ public sealed class EventHandler
                 failures.Add(new(receipt));
                 failure = error;
             }
+            InboxTelemetry.Finish(activity, failure is null ? "acknowledged" : "failed");
             var attempt = record.TryGetProperty("attributes", out var attributes) && attributes.ValueKind == JsonValueKind.Object &&
                 attributes.TryGetProperty("ApproximateReceiveCount", out var count) && count.ValueKind == JsonValueKind.String &&
                 int.TryParse(count.GetString(), out var receives) && receives > 0 ? receives : 1;
@@ -118,6 +132,7 @@ public sealed class EventHandler
                 outcome = failure is null ? "captured" : "retry",
                 operation = "email.send", signal_outcome = signalOutcome, attempt,
                 trace_id = System.Diagnostics.Activity.Current?.TraceId.ToString(),
+                span_id = System.Diagnostics.Activity.Current?.SpanId.ToString(),
                 exceptionType = failure?.GetType().Name
             }));
         }

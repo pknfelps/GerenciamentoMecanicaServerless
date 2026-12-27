@@ -55,7 +55,7 @@ internal sealed class EmailTelemetry : IDisposable
             Endpoint = new Uri(endpoint.AbsoluteUri.TrimEnd('/') + "/v1/" + signal),
             Protocol = OtlpExportProtocol.HttpProtobuf, TimeoutMilliseconds = 100, Headers = null
         };
-        traces = Sdk.CreateTracerProviderBuilder().SetResourceBuilder(resource).AddSource(OperationSignals.MeterName)
+        traces = Sdk.CreateTracerProviderBuilder().SetResourceBuilder(resource).AddSource(OperationSignals.MeterName, InboxTelemetry.SourceName)
             .AddProcessor(new CleanSignalProcessor())
             .AddProcessor(new BatchActivityExportProcessor(new OtlpTraceExporter(Options("traces")), 256, 1000, 100, 32)).Build();
         metrics = Sdk.CreateMeterProviderBuilder().SetResourceBuilder(resource).AddMeter(OperationSignals.MeterName)
@@ -96,6 +96,7 @@ internal sealed class EmailTelemetry : IDisposable
     {
         public override void OnEnd(Activity activity)
         {
+            if (MessagingTraceSanitizer.Sanitize(activity)) return;
             foreach (var item in activity.Baggage.ToArray()) activity.SetBaggage(item.Key, null);
             activity.TraceStateString = null;
             activity.DisplayName = "operation result";
