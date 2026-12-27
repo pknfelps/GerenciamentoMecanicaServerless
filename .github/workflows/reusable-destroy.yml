@@ -2,6 +2,13 @@ name: reusable-destroy
 on:
   workflow_call:
     inputs:
+      environment_lock:
+        type: string
+        default: ''
+      expected_revision:
+        type: string
+        default: ''
+        description: Frozen repository SHA supplied by the coordinating operation
       component:
         required: true
         type: string
@@ -32,6 +39,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      ENVIRONMENT_LOCK: ${{ inputs.environment_lock }}
+      LEASE_COMPONENT: ${{ inputs.component }}
+      LEASE_OPERATION: destroy
+      LEASE_ENVIRONMENT: ${{ inputs.environment }}
+      EXPECTED_REVISION: ${{ inputs.expected_revision || '' }}
     steps:
       - name: Check component and repository
         env:
@@ -65,6 +78,8 @@ jobs:
           role-to-assume: ${{ inputs.component == 'auth' && vars.AWS_ROLE_ARN || vars.AWS_EMAIL_ROLE_ARN }}
           allowed-account-ids: '121754142617'
           role-session-name: ${{ inputs.component }}-destroy-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the frozen operation lease before owner mutations
+        run: python3 -B "$GITHUB_WORKSPACE/.removal-tools/operations/cycle_lease.py" verify --environment "$LEASE_ENVIRONMENT" --component "$LEASE_COMPONENT" --operation "$LEASE_OPERATION" --expected "$EXPECTED_REVISION" --receipt "$ENVIRONMENT_LOCK"
       - name: Check Gateway removal
         if: ${{ inputs.component == 'auth' }}
         run: |
