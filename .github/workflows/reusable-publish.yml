@@ -2,6 +2,16 @@ name: reusable-publish
 on:
   workflow_call:
     inputs:
+      environment_lock:
+        type: string
+        default: ''
+      expected_revision:
+        type: string
+        default: ''
+        description: Frozen repository SHA supplied by the coordinating operation
+      infrastructure_revision:
+        type: string
+        required: true
       component:
         required: true
         type: string
@@ -31,10 +41,23 @@ jobs:
       id-token: write
     outputs:
       artifact_id: ${{ steps.bundle.outputs.artifact-id }}
+    env:
+      ENVIRONMENT_LOCK: ${{ inputs.environment_lock }}
+      LEASE_COMPONENT: ${{ inputs.component }}
+      LEASE_OPERATION: deploy
+      LEASE_ENVIRONMENT: ${{ inputs.environment }}
+      EXPECTED_REVISION: ${{ inputs.expected_revision || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out pinned operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: pknfelps/GerenciamentoMecanicaInfraestrutura
+          ref: ${{ inputs.infrastructure_revision }}
+          path: .operation-tools
           persist-credentials: false
       - name: Check publication branch
         run: |
@@ -55,6 +78,8 @@ jobs:
           role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
           allowed-account-ids: '121754142617'
           role-session-name: ${{ inputs.component }}-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the frozen operation lease before owner mutations
+        run: python3 -B "$GITHUB_WORKSPACE/.operation-tools/operations/cycle_lease.py" verify --environment "$LEASE_ENVIRONMENT" --component "$LEASE_COMPONENT" --operation "$LEASE_OPERATION" --expected "$EXPECTED_REVISION" --receipt "$ENVIRONMENT_LOCK"
       - name: Download and verify Auth.Contracts 1.0.0
         env:
           PACKAGE_SHA256: b9080cea9d303722ac072e89421505d728126cdb52d57549da4328b1e18ab4e9
@@ -141,6 +166,12 @@ jobs:
       contents: read
       actions: read
       id-token: write
+    env:
+      ENVIRONMENT_LOCK: ${{ inputs.environment_lock }}
+      LEASE_COMPONENT: ${{ inputs.component }}
+      LEASE_OPERATION: deploy
+      LEASE_ENVIRONMENT: ${{ inputs.environment }}
+      EXPECTED_REVISION: ${{ inputs.expected_revision || '' }}
     steps:
       - name: Check component and repository
         env:
@@ -154,6 +185,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Check out pinned operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: pknfelps/GerenciamentoMecanicaInfraestrutura
+          ref: ${{ inputs.infrastructure_revision }}
+          path: .operation-tools
+          persist-credentials: false
       - uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
         with:
           version: '1.167.0'
@@ -163,6 +201,8 @@ jobs:
           role-to-assume: ${{ inputs.component == 'auth' && vars.AWS_ROLE_ARN || vars.AWS_EMAIL_ROLE_ARN }}
           allowed-account-ids: '121754142617'
           role-session-name: ${{ inputs.component }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the frozen operation lease before owner mutations
+        run: python3 -B "$GITHUB_WORKSPACE/.operation-tools/operations/cycle_lease.py" verify --environment "$LEASE_ENVIRONMENT" --component "$LEASE_COMPONENT" --operation "$LEASE_OPERATION" --expected "$EXPECTED_REVISION" --receipt "$ENVIRONMENT_LOCK"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.package.outputs.artifact_id }}

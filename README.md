@@ -172,3 +172,7 @@ A REQ-10-07 acrescenta resultados operacionais com dimensões fechadas e correla
 ### Correlação dos e-mails operacionais — REQ-10-04
 
 O consumo SQS gera um span por mensagem e links W3C para a publicação, preservando o contexto de execução da Lambda quando disponível. Mensagens sem contexto válido iniciam traces novos. ACK parcial, retentativas e o transporte SMTP seguem o resultado de cada registro. A [documentação de observabilidade do e-mail](EmailFunction/Observability/README.md) descreve os identificadores sanitizados, as regressões locais e o aceite pendente de Hom.
+
+## Coordenação do ciclo de ambiente
+
+A [preparação da REQ-08-10](docs/evidencias/req-08-10-coordenacao.md) integra as entradas proprietárias ao coordenador com revisão congelada e trava global. O aceite integrado fica para o próximo ciclo autorizado de Hom.

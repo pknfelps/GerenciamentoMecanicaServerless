@@ -2,6 +2,16 @@ name: reusable-provision
 on:
   workflow_call:
     inputs:
+      environment_lock:
+        type: string
+        default: ''
+      expected_revision:
+        type: string
+        default: ''
+        description: Frozen repository SHA supplied by the coordinating operation
+      infrastructure_revision:
+        type: string
+        required: true
       component:
         required: true
         type: string
@@ -37,6 +47,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      ENVIRONMENT_LOCK: ${{ inputs.environment_lock }}
+      LEASE_COMPONENT: ${{ inputs.component }}
+      LEASE_OPERATION: deploy
+      LEASE_ENVIRONMENT: ${{ inputs.environment }}
+      EXPECTED_REVISION: ${{ inputs.expected_revision || '' }}
     steps:
       - name: Check component and repository
         env:
@@ -51,6 +67,13 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Check out pinned operation contracts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: pknfelps/GerenciamentoMecanicaInfraestrutura
+          ref: ${{ inputs.infrastructure_revision }}
+          path: .operation-tools
+          persist-credentials: false
       - name: Check branch and published revision
         run: |
           set -euo pipefail
@@ -67,6 +90,8 @@ jobs:
           role-to-assume: ${{ inputs.component == 'auth' && vars.AWS_ROLE_ARN || vars.AWS_EMAIL_ROLE_ARN }}
           allowed-account-ids: '121754142617'
           role-session-name: ${{ inputs.component }}-deploy-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the frozen operation lease before owner mutations
+        run: python3 -B "$GITHUB_WORKSPACE/.operation-tools/operations/cycle_lease.py" verify --environment "$LEASE_ENVIRONMENT" --component "$LEASE_COMPONENT" --operation "$LEASE_OPERATION" --expected "$EXPECTED_REVISION" --receipt "$ENVIRONMENT_LOCK"
       - name: Read and verify published SAM template
         run: |
           set -euo pipefail
@@ -264,6 +289,13 @@ jobs:
               echo 'Alias live/contrato v1 publicados; captura SMTP privada, sem entrega externa ou endpoint HTTP.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record selected Serverless artifact and versions for the coordinator
+        run: |
+          version="$(jq -er '.[] | select(.OutputKey == "FunctionVersion") | .OutputValue' artifacts/deploy/outputs.json)"
+          authorizer_version="$(jq -r '[.[] | select(.OutputKey == "AuthorizerVersion") | .OutputValue][0] // ""' artifacts/deploy/outputs.json)"
+          jq -n --arg component "$COMPONENT" --arg environment "$TARGET_ENVIRONMENT" --arg commit "$ARTIFACT_COMMIT" \
+            --arg version "$version" --arg authorizer "${authorizer_version:-}" \
+            '{component:$component,environment:$environment,artifactCommit:$commit,version:$version} + (if $authorizer == "" then {} else {authorizerVersion:$authorizer} end)' > artifacts/deploy/serverless-deploy.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
