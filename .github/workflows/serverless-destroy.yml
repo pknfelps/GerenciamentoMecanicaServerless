@@ -92,6 +92,10 @@ jobs:
 
   confirm-auth:
     needs: [lease, destroy-auth]
+    if: >-
+      !cancelled() && needs.lease.result == 'success' &&
+      contains(fromJSON('["auth","all"]'), inputs.component) &&
+      needs.destroy-auth.result == 'success'
     uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@323b16ce6f38fd887b4ac03371915ed783024504
     permissions:
       contents: read
@@ -133,6 +137,10 @@ jobs:
 
   confirm-email:
     needs: [lease, destroy-email]
+    if: >-
+      !cancelled() && needs.lease.result == 'success' &&
+      contains(fromJSON('["email","all"]'), inputs.component) &&
+      needs.destroy-email.result == 'success'
     uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-removal-check.yml@323b16ce6f38fd887b4ac03371915ed783024504
     permissions:
       contents: read
@@ -150,7 +158,19 @@ jobs:
     - confirm-email
     - destroy-auth
     - destroy-email
-    if: ${{ always() && needs.lease.outputs.owned_receipt != '' && (needs['confirm-auth'].result != 'failure' && needs['confirm-auth'].result != 'cancelled' && needs['confirm-email'].result != 'failure' && needs['confirm-email'].result != 'cancelled' && needs['destroy-auth'].result != 'failure' && needs['destroy-auth'].result != 'cancelled' && needs['destroy-email'].result != 'failure' && needs['destroy-email'].result != 'cancelled' && (needs['confirm-auth'].result == 'success' || needs['confirm-email'].result == 'success')) }}
+    if: >-
+      !cancelled() && needs.lease.result == 'success' &&
+      needs.lease.outputs.owned_receipt != '' && (
+        (inputs.component == 'auth' &&
+          needs.destroy-auth.result == 'success' && needs.confirm-auth.result == 'success' &&
+          needs.destroy-email.result == 'skipped' && needs.confirm-email.result == 'skipped') ||
+        (inputs.component == 'email' &&
+          needs.destroy-email.result == 'success' && needs.confirm-email.result == 'success' &&
+          needs.destroy-auth.result == 'skipped' && needs.confirm-auth.result == 'skipped') ||
+        (inputs.component == 'all' &&
+          needs.destroy-auth.result == 'success' && needs.confirm-auth.result == 'success' &&
+          needs.destroy-email.result == 'success' && needs.confirm-email.result == 'success')
+      )
     uses: pknfelps/GerenciamentoMecanicaInfraestrutura/.github/workflows/reusable-operation-lease.yml@323b16ce6f38fd887b4ac03371915ed783024504
     permissions:
       contents: read
